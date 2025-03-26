@@ -1,6 +1,6 @@
-const EgosTouchscreen = require("./touchscreen");
-const EgosAudio = require("./audio");
-const EgosVideo = require("./video");
+const EgosTouchscreen = require("./components/output/touchscreen");
+const EgosAudio = require("./components/output/audio");
+const EgosVideo = require("./components/output/video");
 const { logger } = require("./utils/logger");
 const MQTTClient = require("./utils/mqtt-client");
 
