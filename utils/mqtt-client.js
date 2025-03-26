@@ -1,6 +1,6 @@
 const mqtt = require('mqtt');
 const { logger } = require('./logger');
-const LED = require('../components/output/led');
+const LED = require('../led');
 
 /*
 import mqtt from 'mqtt';
