@@ -1,8 +1,8 @@
 const EgosTouchscreen = require("./touchscreen");
 const EgosAudio = require("./audio");
 const EgosVideo = require("./video");
-const { logger } = require("../utils/logger");
-const MQTTClient = require("../utils/mqtt-client");
+const { logger } = require("./utils/logger");
+const MQTTClient = require("./utils/mqtt-client");
 
 const CLIENT_ID = 'av-0000';
 
