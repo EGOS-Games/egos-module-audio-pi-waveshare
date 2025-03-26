@@ -1,12 +1,6 @@
 const mqtt = require('mqtt');
 const { logger } = require('./logger');
-const LED = require('../led');
-
-/*
-import mqtt from 'mqtt';
-import { logger } from './logger.js';
-import LED from "../components/output/led.js";
-*/
+const LED = require('../components/output/led');
 
 class MQTTClient {
     constructor(options = {}) {
