@@ -201,29 +201,20 @@ class AVModule {
 
             try {
                 // Extract the output device parameter if present
-                const outputDevice = message.outputDevice !== undefined ? parseInt(message.outputDevice) : null;
-                const trackIndex = message.trackIndex !== undefined ? parseInt(message.trackIndex) : null;
-
-                // Get trackId from index if available
-                let trackId = null;
-                if (trackIndex !== null) {
-                    trackId = trackIndexMap.get(trackIndex);
-                    logger.info(`Mapped trackIndex ${trackIndex} to trackId ${trackId || 'not found'}`);
-                } else if (message.trackId) {
-                    trackId = message.trackId;
-                }
+                const outputDevice = message.parameters.outputDevice !== undefined ? parseInt(message.parameters.outputDevice) : null;
+                const trackId = message.parameters.trackId;
 
                 switch (message.command) {
                     case 'play':
-                        if (message.url) {
+                        if (message.parameters?.url) {
                             // First check if this track index already has a stream assigned
-                            const existingIdForIndex = trackIndexMap.get(trackIndex);
+                            const existingIdForIndex = trackId;
 
                             if (existingIdForIndex) {
                                 const existingStream = this.audio.audioStreams.get(existingIdForIndex);
 
                                 // If URL has changed, stop the old stream
-                                if (existingStream && existingStream.url !== message.url) {
+                                if (existingStream && existingStream.url !== message.parameters.url) {
                                     logger.info(`URL changed for trackIndex ${trackIndex}, stopping previous stream ${existingIdForIndex}`);
                                     this.audio.stopStream(existingIdForIndex);
                                     trackIndexMap.delete(trackIndex);
@@ -235,9 +226,9 @@ class AVModule {
                                     }
 
                                     // Update loop status if needed
-                                    if (message.loop !== undefined && existingStream.loop !== message.loop) {
-                                        this.audio.setLoopStatus(existingIdForIndex, message.loop);
-                                        logger.info(`Updated loop status for stream ${existingIdForIndex} to ${message.loop}`);
+                                    if (message.parameters.loop !== undefined && existingStream.loop !== message.parameters.loop) {
+                                        this.audio.setLoopStatus(existingIdForIndex, message.parameters.loop);
+                                        logger.info(`Updated loop status for stream ${existingIdForIndex} to ${message.parameters.loop}`);
                                     }
 
                                     // We've handled the existing stream, so return
@@ -247,7 +238,7 @@ class AVModule {
 
                             // Check if URL is already playing in a different track index
                             const audioPlayerStreams = Array.from(this.audio.audioStreams.entries());
-                            const existingPlayerStream = audioPlayerStreams.find(([id, stream]) => stream.url === message.url);
+                            const existingPlayerStream = audioPlayerStreams.find(([id, stream]) => stream.url === message.parameters.url);
 
                             if (existingPlayerStream) {
                                 const [streamId, stream] = existingPlayerStream;
@@ -265,9 +256,9 @@ class AVModule {
                                     }
 
                                     // Update loop status if needed
-                                    if (message.loop !== undefined && stream.loop !== message.loop) {
-                                        this.audio.setLoopStatus(streamId, message.loop);
-                                        logger.info(`Updated loop status for stream ${streamId} to ${message.loop}`);
+                                    if (message.parameters?.loop !== undefined && stream.loop !== message.parameters.loop) {
+                                        this.audio.setLoopStatus(streamId, message.parameters.loop);
+                                        logger.info(`Updated loop status for stream ${streamId} to ${message.parameters.loop}`);
                                     }
 
                                     return;
@@ -277,7 +268,7 @@ class AVModule {
                             // The track isn't in the audio player's active streams with this index
                             // Now check if we're still tracking it in our activeAudioStreams map
                             const trackedStreams = Array.from(this.activeAudioStreams.entries());
-                            const trackedStream = trackedStreams.find(([id, info]) => info.track === message.url);
+                            const trackedStream = trackedStreams.find(([id, info]) => info.track === message.parameters.url);
 
                             if (trackedStream) {
                                 // We're tracking it but it's not in the audio player - this means it's completed
@@ -288,20 +279,20 @@ class AVModule {
                             }
 
                             // Now play the track as new
-                            logger.info(`Playing as new track: ${message.url} with trackIndex: ${trackIndex}`);
+                            logger.info(`Playing as new track: ${message.parameters.url} with trackIndex: ${trackIndex}`);
                             const streamId = this.audio.play(
-                                message.url,
-                                message.volume || 1,
-                                message.balance || 0.5,
+                                message.parameters.url,
+                                message.parameters.volume || 1,
+                                message.parameters.balance || 0.5,
                                 outputDevice,
-                                message.loop || false,  // Pass loop parameter
-                                trackIndex  // Pass track index to store with the stream
+                                message.parameters.loop || false,  // Pass loop parameter
+                                trackId  // Pass track index to store with the stream
                             );
 
                             if (streamId) {
                                 // Add to index mapping
-                                trackIndexMap.set(trackIndex, streamId);
-                                logger.info(`Started new audio stream with ID: ${streamId} for trackIndex: ${trackIndex}, loop: ${message.loop || false}`);
+                                trackIndexMap.set(trackId, streamId);
+                                logger.info(`Started new audio stream with ID: ${streamId} for trackIndex: ${trackId}, loop: ${message.parameters.loop || false}`);
                             }
                         }
                         break;
@@ -323,8 +314,6 @@ class AVModule {
                                 logger.warn(`Track ID not found: ${trackId}`);
                                 logger.info(`Available stream IDs: ${JSON.stringify(availableStreams.map(([id]) => id))}`);
                             }
-                        } else if (trackIndex !== null) {
-                            logger.warn(`No stream found for trackIndex: ${trackIndex}`);
                         } else {
                             // Global pause/resume toggle
                             const allPaused = Array.from(this.audio.audioStreams.values())
@@ -354,8 +343,6 @@ class AVModule {
                                 }
                             }
                             logger.info(`Stop result: ${result}`);
-                        } else if (trackIndex !== null) {
-                            logger.warn(`No stream found for trackIndex: ${trackIndex}`);
                         } else {
                             // Otherwise stop all tracks
                             logger.info('Stopping all tracks');
@@ -367,7 +354,7 @@ class AVModule {
 
                     case 'loop':
                         if (trackId) {
-                            const loop = message.loop === true || message.loop === 'true';
+                            const loop = message.parameters.loop === true;
                             logger.info(`Setting loop status for track ${trackId} to ${loop}`);
 
                             const result = this.audio.setLoopStatus(trackId, loop);
@@ -376,9 +363,6 @@ class AVModule {
                             } else {
                                 logger.warn(`Failed to set loop status: Track ID ${trackId} not found`);
                             }
-                        } else if (trackIndex !== null) {
-                            logger.warn(`No stream found for trackIndex: ${trackIndex}`);
-                            logger.info(`Available mapping: ${JSON.stringify(Array.from(trackIndexMap.entries()))}`);
                         }
                         break;
 
@@ -394,56 +378,30 @@ class AVModule {
                                     break;
                                 }
                             }
-                        } else if (trackIndex !== null) {
-                            const streamIdToRemove = trackIndexMap.get(trackIndex);
-                            if (streamIdToRemove) {
-                                logger.info(`Removing track with index ${trackIndex} (stream ID: ${streamIdToRemove})`);
-                                this.audio.stopStream(streamIdToRemove);
-                                trackIndexMap.delete(trackIndex);
-                            } else {
-                                logger.warn(`No stream found for trackIndex: ${trackIndex}`);
                             }
-                        }
                         break;
 
                     case 'volume':
                         if (trackId) {
                             // Set volume for specific track
-                            logger.info(`Setting volume for track ${trackId} to: ${message.volume}`);
+                            logger.info(`Setting volume for track ${trackId} to: ${message.parameters.volume}`);
 
                             const stream = this.audio.audioStreams.get(trackId);
                             if (stream) {
-                                stream.volume = message.volume;
-                                this.audio.setVolume(message.volume, stream.outputDevice);
-                            }
-                        } else if (trackIndex !== null) {
-                            // Try to find the track by index
-                            const streamIdByIndex = trackIndexMap.get(trackIndex);
-                            if (streamIdByIndex) {
-                                const stream = this.audio.audioStreams.get(streamIdByIndex);
-                                if (stream) {
-                                    logger.info(`Setting volume for track index ${trackIndex} (stream ${streamIdByIndex}) to: ${message.volume}`);
-                                    stream.volume = message.volume;
-                                    this.audio.setVolume(message.volume, stream.outputDevice);
-                                } else {
-                                    logger.warn(`Stream not found for track index ${trackIndex}, falling back to global volume`);
-                                    this.audio.setVolume(message.volume, outputDevice);
-                                }
-                            } else {
-                                logger.warn(`No stream ID mapped for track index ${trackIndex}, falling back to global volume`);
-                                this.audio.setVolume(message.volume, outputDevice);
+                                stream.volume = message.parameters.volume;
+                                this.audio.setVolume(message.parameters.volume, stream.outputDevice);
                             }
                         } else {
                             // Global volume change
-                            logger.info(`Setting global volume to: ${message.volume} on output device: ${outputDevice || 'default'}`);
-                            this.audio.setVolume(message.volume, outputDevice);
+                            logger.info(`Setting global volume to: ${message.parameters.volume} on output device: ${outputDevice || 'default'}`);
+                            this.audio.setVolume(message.parameters.volume, outputDevice);
                         }
                         break;
 
                     case 'setOutput':
                         // Set the default output device for future audio
-                        if (message.device !== undefined) {
-                            const device = parseInt(message.device);
+                        if (message.parameters.device !== undefined) {
+                            const device = parseInt(message.parameters.device);
                             logger.info(`Setting default output device to: ${device}`);
                             const result = this.audio.setDefaultOutputDevice(device);
                             logger.info(`Set default output result: ${result}`);
