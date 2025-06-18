@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>MQTT Video Player</title>
+    <script src="mqtt.min.js"></script>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: black;
+            overflow: hidden;
+        }
+        #videoPlayer {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            background-color: black;
+        }
+        /* Hide all video controls */
+        #videoPlayer::-webkit-media-controls {
+            display: none !important;
+        }
+        #videoPlayer::-webkit-media-controls-enclosure {
+            display: none !important;
+        }
+        #videoPlayer::-webkit-media-controls-panel {
+            display: none !important;
+        }
+        #initOverlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.8);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+            cursor: pointer;
+        }
+        #initOverlay span {
+            color: white;
+            font-family: Arial, sans-serif;
+            font-size: 24px;
+        }
+    </style>
+</head>
+<body>
+<div id="initOverlay">
+    <span>Click anywhere to initialize player</span>
+</div>
+<video id="videoPlayer" autoplay muted playsinline></video>
+
+<script>
+    // Configuration
+    const PARENT_CLIENT_ID = 'av-0000';
+    const CLIENT_ID = 'av';
+
+    const VIDEO_DEVICE_ID = 'video1';
+    const AUDIO_DEVICE_ID = 'audio1';
+
+    const brokerUrl = 'ws://egos.local:9001';
+    const topics = [
+        `${PARENT_CLIENT_ID}/device/${VIDEO_DEVICE_ID}/output`,
+        //`${PARENT_CLIENT_ID}/device/${AUDIO_DEVICE_ID}/output`,
+    ];
+
+    // Get video element
+    const video = document.getElementById('videoPlayer');
+
+    // Initialize Web Audio API context
+    const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+    const activeAudioSources = new Map(); // Keep track of playing audio elements
+
+    let isPaused = false;
+
+    // Enhanced AudioTrack class with loop control
+    class AudioTrack {
+        constructor(buffer, volume = 1) {
+            this.buffer = buffer;
+            this.volume = volume;
+            this.startTime = 0;
+            this.pausedAt = 0;
+            this.isPlaying = false;
+            this.source = null;
+            this.gainNode = null;
+            this.loop = false;
+        }
+
+        play(startFrom = 0) {
+            if (this.source) {
+                this.source.stop();
+            }
+
+            this.source = audioContext.createBufferSource();
+            this.gainNode = audioContext.createGain();
+
+            this.source.buffer = this.buffer;
+            this.source.loop = this.loop;
+            this.source.connect(this.gainNode);
+            this.gainNode.connect(audioContext.destination);
+            this.gainNode.gain.value = this.volume;
+
+            this.startTime = audioContext.currentTime - startFrom;
+            this.source.start(0, startFrom);
+            this.isPlaying = true;
+
+            this.source.onended = () => {
+                if (this.isPlaying && !this.loop) {
+                    this.isPlaying = false;
+                }
+            };
+        }
+
+        pause() {
+            if (this.source && this.isPlaying) {
+                this.source.stop();
+                this.pausedAt = audioContext.currentTime - this.startTime;
+                this.isPlaying = false;
+                return true;
+            }
+            return false;
+        }
+
+        resume() {
+            if (!this.isPlaying && this.buffer) {
+                this.play(this.pausedAt);
+                return true;
+            }
+            return false;
+        }
+
+        stop() {
+            if (this.source) {
+                this.source.stop();
+                this.source = null;
+            }
+            this.isPlaying = false;
+            this.pausedAt = 0;
+        }
+
+        setVolume(volume) {
+            this.volume = volume;
+            if (this.gainNode) {
+                this.gainNode.gain.value = volume;
+            }
+        }
+
+        setLoop(shouldLoop) {
+            this.loop = shouldLoop;
+            if (this.source) {
+                this.source.loop = shouldLoop;
+            }
+        }
+
+        toggleLoop() {
+            this.setLoop(!this.loop);
+            return this.loop;
+        }
+    }
+
+    // Function to load and play audio
+    async function playAudio(url, volume = 1, id = undefined) {
+        try {
+            const response = await fetch(url);
+            const arrayBuffer = await response.arrayBuffer();
+            const audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
+
+            const track = new AudioTrack(audioBuffer, volume);
+            track.play();
+
+            if (id !== undefined) {
+                // If we already have something playing on this id, stop it first
+                const existingTrack = activeAudioSources.get(id);
+                if (existingTrack) {
+                    existingTrack.stop();
+                }
+
+                activeAudioSources.set(id, track);
+            }
+
+            return track;
+        } catch (error) {
+            console.error('Error playing audio:', error);
+        }
+    }
+
+    // Modified control functions
+    function stopAudio(id) {
+        const track = activeAudioSources.get(id);
+        if (track) {
+            track.stop();
+            activeAudioSources.delete(id);
+        }
+    }
+
+    function stopAllAudio() {
+        activeAudioSources.forEach((track) => {
+            track.stop();
+        });
+        activeAudioSources.clear();
+    }
+
+    function pauseAudio(id) {
+        const track = activeAudioSources.get(id);
+        if (track) {
+            if (track.isPlaying) {
+                track.pause();
+            } else {
+                track.resume();
+            }
+        }
+    }
+
+    function pauseAllAudio() {
+        activeAudioSources.forEach((track) => {
+            if (track.isPlaying) {
+                track.pause();
+            }
+        });
+    }
+
+    // Connect to MQTT broker
+    const client = mqtt.connect(brokerUrl, {
+        clientId: `${PARENT_CLIENT_ID}-${CLIENT_ID}`,
+        will: {
+            topic: 'client/disconnect',
+            payload: JSON.stringify({ id: CLIENT_ID, status: 'disconnected' }),
+            qos: 1,
+            retain: false
+        },
+        keepalive: 10
+    });
+
+    // Handle connection
+    client.on('connect', () => {
+        console.log('Connected to MQTT broker');
+        // Subscribe to all topics
+        topics.forEach(topic => client.subscribe(topic));
+    });
+
+    // Handle incoming messages
+    client.on('message', (topic, message) => {
+        const payload = message.toString();
+        console.log(`Received message on ${topic}: ${payload}`);
+        const data = JSON.parse(payload);
+
+        switch (data.command) {
+            case 'play':
+                if(topic === `${PARENT_CLIENT_ID}/device/${AUDIO_DEVICE_ID}/output`) {
+                    try {
+                        const data = JSON.parse(payload);
+                        if (data.url) {
+                            // Resume audio context if it's suspended
+                            if (audioContext.state === 'suspended') {
+                                audioContext.resume();
+                            }
+
+                            const volume = data.volume ? data.volume / 100.0 : 1;
+                            const track = playAudio(data.url, volume, data.trackIndex === undefined ? data.url : data.trackIndex)
+                                .then(track => {
+                                    if (track && data.loop !== undefined) {
+                                        track.setLoop(data.loop);
+                                    }
+                                });
+                        }
+                    } catch (error) {
+                        console.error('Error parsing audio play message:', error);
+                    }
+                    return;
+                }
+                try {
+                    if (data.url) {
+                        video.src = data.url;
+                        if (data.volume)
+                            video.volume = data.volume / 100.0;
+                        if (data.loop !== undefined)
+                            video.loop = data.loop;
+
+                        video.muted = false;  // Unmute when playing new video
+                        isPaused = false;
+                        video.play()
+                            .catch(error => {
+                                console.error('Error playing video:', error);
+                                // If autoplay fails, try playing muted
+                                video.muted = true;
+                                return video.play();
+                            });
+                    }
+                } catch (error) {
+                    console.error('Error parsing play message:', error);
+                }
+                break;
+
+            case 'loop':
+                if(topic === `${PARENT_CLIENT_ID}/device/${AUDIO_DEVICE_ID}/output`) {
+                    try {
+                        const data = JSON.parse(payload);
+                        if (data.trackIndex !== undefined) {
+                            const track = activeAudioSources.get(data.trackIndex);
+                            if (track) {
+                                track.setLoop(data.loop !== undefined ? data.loop : !track.loop);
+                            }
+                        } else if (data.all) {
+                            activeAudioSources.forEach((track) => {
+                                track.setLoop(data.loop !== undefined ? data.loop : !track.loop);
+                            });
+                        }
+                    } catch (error) {
+                        console.error('Error parsing audio loop message:', error);
+                    }
+                    return;
+                }
+                try {
+                    if (data.loop !== undefined) {
+                        video.loop = data.loop;
+                    }
+                } catch (error) {
+                    console.error('Error parsing loop message:', error);
+                }
+                break;
+
+            case 'pause':
+                if(topic === `${PARENT_CLIENT_ID}/device/${AUDIO_DEVICE_ID}/output`) {
+                    try {
+                        const data = JSON.parse(payload);
+                        if (data.trackIndex !== undefined) {
+                            pauseAudio(data.trackIndex);
+                        } else if (data.all) {
+                            pauseAllAudio();
+                        }
+                    } catch (error) {
+                        console.error('Error parsing audio pause message:', error);
+                    }
+                    return;
+                }
+                if(isPaused){
+                    video.play();
+                    isPaused = false;
+                } else {
+                    isPaused = true;
+                    video.pause();
+                }
+                break;
+
+            case 'stop':
+                if(topic === `${PARENT_CLIENT_ID}/device/${AUDIO_DEVICE_ID}/output`) {
+                    try {
+                        const data = JSON.parse(payload);
+                        if (data.trackIndex !== undefined) {
+                            stopAudio(data.trackIndex);
+                        } else if (data.all) {
+                            stopAllAudio();
+                        }
+                    } catch (error) {
+                        console.error('Error parsing audio stop message:', error);
+                    }
+                    return;
+                }
+                video.pause();
+                video.currentTime = 0;
+                // Remove source more gracefully
+                video.removeAttribute('src');
+                video.load();
+                // Stop all audio when video stops
+                stopAllAudio();
+                isPaused = false;
+                break;
+
+            case 'volume':
+                if(topic === `${PARENT_CLIENT_ID}/device/${AUDIO_DEVICE_ID}/output`) {
+                    try {
+                        const data = JSON.parse(payload);
+                        if (typeof data.volume === 'number' && data.trackIndex !== undefined) {
+                            const track = activeAudioSources.get(data.trackIndex);
+                            if (track) {
+                                track.setVolume(Math.min(Math.max(data.volume / 100.0, 0), 1));
+                            }
+                        }
+                    } catch (error) {
+                        console.error('Error parsing audio volume message:', error);
+                    }
+                    return;
+                }
+                try {
+                    if (typeof data.volume === 'number') {
+                        // Ensure volume is between 0 and 1
+                        video.volume = Math.min(Math.max(data.volume / 100.0, 0), 1);
+                    }
+                } catch (error) {
+                    console.error('Error parsing volume message:', error);
+                }
+                break;
+        }
+    });
+
+    // Handle connection errors
+    client.on('error', (error) => {
+        console.error('MQTT connection error:', error);
+    });
+
+    // Prevent default video controls
+    video.addEventListener('loadedmetadata', () => {
+        video.controls = false;
+    });
+
+    // Handle any errors that occur during video playback
+    video.addEventListener('error', (error) => {
+        console.error('Video playback error:', error);
+    });
+
+    // Initialize with user interaction
+    const overlay = document.getElementById('initOverlay');
+    overlay.addEventListener('click', () => {
+        // Hide overlay immediately
+        overlay.style.display = 'none';
+        // Try to initialize video
+        video.play().catch(error => {
+            console.error('Initial play failed:', error);
+        });
+    });
+</script>
+</body>
+</html>
