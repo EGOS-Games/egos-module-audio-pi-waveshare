@@ -1,8 +1,7 @@
+const { MQTTClient, logger } = require("egos-module-sdk");
 const EgosTouchscreen = require("./components/output/touchscreen");
 const EgosAudio = require("./components/output/audio");
 const EgosVideo = require("./components/output/video");
-const { logger } = require("./utils/logger");
-const MQTTClient = require("./utils/mqtt-client");
 
 const CLIENT_ID = 'av-0000';
 
