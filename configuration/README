@@ -1,0 +1,6 @@
+Autostart goes into ~/.config/openbox/autostart
+sudo systemctl daemon-reload
+sudo systemctl restart kiosk.service
+
+kiosk.service goes into /etc/system/systemd
+
