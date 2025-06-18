@@ -17,7 +17,7 @@
   },
   "homepage": "https://github.com/KevinMarzec/EGOS-Module-AV#readme",
   "dependencies": {
-    "egos-module-sdk": "file:../egos-module-sdk",
+    "egos-module-sdk": "file:../egos-module-sdk"
   },
   "engines": {
     "node": ">=20.0.0"
