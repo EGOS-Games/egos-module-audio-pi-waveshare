@@ -278,7 +278,7 @@ class AVModule {
                             }
 
                             // Now play the track as new
-                            logger.info(`Playing as new track: ${message.parameters.url} with trackIndex: ${trackIndex}`);
+                            logger.info(`Playing as new track: ${message.parameters.url} with trackIndex: ${trackId}`);
                             const streamId = this.audio.play(
                                 message.parameters.url,
                                 message.parameters.volume || 1,
