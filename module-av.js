@@ -7,6 +7,7 @@ const CLIENT_ID = 'av-0000';
 
 class AVModule {
     constructor() {
+        this.controllerToken = null;
         this.audio = new EgosAudio();
         this.touchscreen = new EgosTouchscreen();
         this.hdmi1 = new EgosVideo();
@@ -19,10 +20,10 @@ class AVModule {
         this.mqttClient = new MQTTClient({
             clientId: CLIENT_ID,
             devices: [
-                { id: 'video1', type: "video", name: "Video 1" },
-                { id: 'video2', type: "video", name: "Video 2" },
-                { id: 'touchscreen1-input', type: "touchscreen-input", name: "Touchscreen Input" },
-                { id: 'touchscreen1-output', type: "touchscreen-output", name: "Touchscreen Output" },
+                { id: 'video1', type: "video", name: "Video" },
+                //{ id: 'video2', type: "video", name: "Video 2" },
+                //{ id: 'touchscreen1-input', type: "touchscreen-input", name: "Touchscreen Input" },
+                //{ id: 'touchscreen1-output', type: "touchscreen-output", name: "Touchscreen Output" },
                 { id: 'audio1', type: "audio", name: "Audio" }
             ]
         });
@@ -428,6 +429,14 @@ class AVModule {
 
         this.mqttClient.onOutputMessage('touchscreen1-output', (message) => {
             logger.info("Received Touchscreen message: ", message);
+        });
+
+        this.mqttClient.onMessage(`${CLIENT_ID}/controller/token`, (message) => {
+           logger.info("Received Token Message: ", message?.token);
+           this.controllerToken = message?.token;
+           this.audio.setDeviceToken(this.controllerToken);
+           this.hdmi1.setDeviceToken(this.controllerToken);
+           this.hdmi2.setDeviceToken(this.controllerToken);
         });
     }
 
