@@ -428,11 +428,11 @@ class AVModule {
         });
 
         this.mqttClient.onOutputMessage('touchscreen1-output', (message) => {
-            logger.info("Received Touchscreen message: ", message);
+            logger.info(`Received Touchscreen message: ${message}`);
         });
 
         this.mqttClient.onMessage(`${CLIENT_ID}/controller/token`, (message) => {
-           logger.info("Received Token Message: ", message?.token);
+           logger.info(`Received Token Message: ${message?.token}`);
            this.controllerToken = message?.token;
            this.audio.setDeviceToken(this.controllerToken);
            this.hdmi1.setDeviceToken(this.controllerToken);
