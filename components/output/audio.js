@@ -525,9 +525,108 @@ class USBAudioPlayer extends EventEmitter {
                     });
                 }
             } else {
-                // Standard speaker output - use SoX/play
-                console.log(`Playing on speakers using play ${filePath}`);
-                playerProcess = spawn('play', [filePath, 'vol', volume.toString()]);
+                // Waveshare HAT output - use ffmpeg with hw:1,0 to support all audio formats
+                console.log(`Playing on Waveshare HAT using ffmpeg to hw:1,0: ${filePath}`);
+
+                // Build the ffmpeg command for Waveshare HAT
+                const ffmpegArgs = [
+                    '-nostdin',               // Don't expect input from stdin
+                    '-loglevel', 'error',     // Only show errors
+                    '-i', filePath,           // Input file
+                    '-ac', '2',               // 2 channels (stereo)
+                    '-ar', '44100',           // Sample rate 44.1kHz (standard for most audio)
+                    '-acodec', 'pcm_s16le',   // Output codec (16-bit PCM)
+                    '-f', 'alsa',             // Output format
+                    'hw:1,0'                  // Waveshare HAT device
+                ];
+
+                // Add volume control if needed
+                if (volume < 1.0) {
+                    // Insert volume filter before the output format
+                    ffmpegArgs.splice(ffmpegArgs.indexOf('-f'), 0,
+                        '-filter:a', `volume=${volume}`);
+                }
+
+                console.log(`ffmpeg command: ffmpeg ${ffmpegArgs.join(' ')}`);
+                playerProcess = spawn('ffmpeg', ffmpegArgs);
+
+                // For looping with ffmpeg on Waveshare HAT, handle it manually
+                if (loop) {
+                    // Define a function to restart playback when it ends
+                    const handlePlaybackEnd = () => {
+                        // Check if this stream still exists and looping is still enabled
+                        if (this.audioStreams.has(streamId) &&
+                            this.audioStreams.get(streamId).loop) {
+
+                            console.log(`Restarting playback for looping stream ${streamId}`);
+                            const currentStreamInfo = this.audioStreams.get(streamId);
+
+                            // Create a new ffmpeg process with the same arguments
+                            const newFfmpegArgs = [...ffmpegArgs];
+                            const newPlayerProcess = spawn('ffmpeg', newFfmpegArgs);
+
+                            // Update the stream info with the new process
+                            currentStreamInfo.playerProcess = newPlayerProcess;
+
+                            // Re-attach event handlers
+                            newPlayerProcess.stderr.on('data', (data) => {
+                                //console.log(`ffmpeg stderr: ${data.toString().trim()}`);
+                            });
+
+                            newPlayerProcess.on('error', (error) => {
+                                console.error(`ffmpeg process error for stream ${streamId}:`, error);
+                            });
+
+                            // Re-attach exit handler for continued looping
+                            newPlayerProcess.on('exit', (code, signal) => {
+                                if (!signal) {
+                                    // Only restart if it wasn't manually killed
+                                    handlePlaybackEnd();
+                                } else {
+                                    // If it was killed, perform normal cleanup
+                                    if (this.audioStreams.has(streamId)) {
+                                        this.audioStreams.delete(streamId);
+
+                                        this.emit('stop', {
+                                            id: streamId,
+                                            track: currentStreamInfo.url,
+                                            trackIndex: currentStreamInfo.trackIndex
+                                        });
+                                    }
+                                }
+                            });
+
+                            console.log(`Restarted playback for looping stream ${streamId}`);
+                        } else {
+                            // Stream was removed or looping disabled, don't restart
+                            console.log(`Not restarting stream ${streamId} - removed or loop disabled`);
+
+                            // Do normal cleanup if the stream still exists
+                            if (this.audioStreams.has(streamId)) {
+                                const currentStreamInfo = this.audioStreams.get(streamId);
+                                this.audioStreams.delete(streamId);
+
+                                this.emit('trackComplete', {
+                                    id: streamId,
+                                    track: currentStreamInfo.url,
+                                    trackIndex: currentStreamInfo.trackIndex,
+                                    error: null
+                                });
+                            }
+                        }
+                    };
+
+                    // Attach the loop handler to the exit event
+                    playerProcess.on('exit', (code, signal) => {
+                        if (!signal) {
+                            // Track ended naturally, handle looping
+                            handlePlaybackEnd();
+                        } else {
+                            // Track was manually stopped, do nothing special
+                            console.log(`Stream ${streamId} was manually stopped`);
+                        }
+                    });
+                }
             }
 
             // Store the stream info - IMPORTANT: store the original URL correctly
@@ -555,79 +654,46 @@ class USBAudioPlayer extends EventEmitter {
                     trackIndex: s.trackIndex
                 })));
 
+            // Generic error handlers for the player process (works for ffmpeg, aplay, etc.)
+            // Note: Looping is handled within the conditional blocks above
             playerProcess.stderr.on('data', (data) => {
-                console.log(`play stderr: ${data.toString().trim()}`);
+                console.log(`Player stderr: ${data.toString().trim()}`);
             });
 
             playerProcess.on('error', (error) => {
-                console.error(`play process error for stream ${streamId}:`, error);
-                // Fallback implementation...
+                console.error(`Player process error for stream ${streamId}:`, error);
+                
+                // Clean up on error
+                if (this.audioStreams.has(streamId)) {
+                    this.audioStreams.delete(streamId);
+                    
+                    this.emit('error', {
+                        id: streamId,
+                        error: error.message
+                    });
+                }
             });
 
-            playerProcess.on('exit', (code, signal) => {
-                console.log(`play process for stream ${streamId} exited with code ${code}, signal: ${signal}`);
+            // Only attach exit handler if looping wasn't already handled above
+            if (!loop) {
+                playerProcess.on('exit', (code, signal) => {
+                    console.log(`Player process for stream ${streamId} exited with code ${code}, signal: ${signal}`);
 
-                // Clean up this stream only if it's still in the map
-                if (this.audioStreams.has(streamId)) {
-                    const streamInfo = this.audioStreams.get(streamId);
-
-                    // Check if we need to loop this track
-                    if (streamInfo.loop && !signal) {
-                        console.log(`Looping track for stream ${streamId} (trackIndex: ${streamInfo.trackIndex})`);
-
-                        // Start a new process to play the same file again
-                        const playArgs = [streamInfo.filePath];
-
-                        // Add device selection if needed
-                        if (streamInfo.outputDevice === 1) {
-                            playArgs.unshift('-d', 'hw:1,0');
-                        }
-
-                        const newPlayerProcess = spawn('play', playArgs);
-                        streamInfo.playerProcess = newPlayerProcess;
-
-                        // Set up the same event handlers for the new process
-                        newPlayerProcess.stderr.on('data', (data) => {
-                            console.log(`play stderr: ${data.toString().trim()}`);
-                        });
-
-                        newPlayerProcess.on('error', (error) => {
-                            console.error(`play process error for looped stream ${streamId}:`, error);
-                        });
-
-                        newPlayerProcess.on('exit', function onExit(code, signal) {
-                            // Call the same event handler for the new process
-                            playerProcess.emit('exit', code, signal);
-                        });
-
-                        console.log(`Restarted playback for looping stream ${streamId} (trackIndex: ${streamInfo.trackIndex})`);
-                    } else {
+                    // Clean up this stream only if it's still in the map
+                    if (this.audioStreams.has(streamId)) {
+                        const streamInfo = this.audioStreams.get(streamId);
                         console.log(`Removing stream ${streamId} from audioStreams due to process exit`);
                         this.audioStreams.delete(streamId);
 
-                        // Only emit track completion if it wasn't manually stopped
-                        if (!signal) {
-                            console.log(`Emitting trackComplete for ${streamId} (trackIndex: ${streamInfo.trackIndex})`);
-                            this.emit('trackComplete', {
-                                id: streamId,
-                                track: url,
-                                trackIndex: streamInfo.trackIndex,
-                                error: code !== 0 ? `Exit code: ${code}` : null
-                            });
-                        }
+                        this.emit('trackComplete', {
+                            id: streamId,
+                            track: streamInfo.url,
+                            trackIndex: streamInfo.trackIndex,
+                            error: null
+                        });
                     }
-                }
-
-                // Log remaining streams for debugging
-                const remainingStreams = Array.from(this.audioStreams.entries())
-                    .map(([id, s]) => ({
-                        id,
-                        url: s.url,
-                        loop: s.loop,
-                        trackIndex: s.trackIndex
-                    }));
-                console.log(`Remaining streams after exit of ${streamId}: ${JSON.stringify(remainingStreams)}`);
-            });
+                });
+            }
 
             // Emit playStart event with trackIndex
             this.emit('playStart', {
