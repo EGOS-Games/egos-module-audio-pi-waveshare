@@ -525,8 +525,8 @@ class USBAudioPlayer extends EventEmitter {
                     });
                 }
             } else {
-                // Waveshare HAT output - use ffmpeg with hw:1,0 to support all audio formats
-                console.log(`Playing on Waveshare HAT using ffmpeg to hw:1,0: ${filePath}`);
+                // Waveshare HAT output - use ffmpeg with 'default' ALSA device to support all audio formats
+                console.log(`Playing on Waveshare HAT using ffmpeg to default ALSA device: ${filePath}`);
 
                 // Build the ffmpeg command for Waveshare HAT
                 const ffmpegArgs = [
@@ -537,7 +537,7 @@ class USBAudioPlayer extends EventEmitter {
                     '-ar', '44100',           // Sample rate 44.1kHz (standard for most audio)
                     '-acodec', 'pcm_s16le',   // Output codec (16-bit PCM)
                     '-f', 'alsa',             // Output format
-                    'hw:1,0'                  // Waveshare HAT device
+                    'default'                 // Use ALSA default device (configured via /etc/asound.conf)
                 ];
 
                 // Add volume control if needed
