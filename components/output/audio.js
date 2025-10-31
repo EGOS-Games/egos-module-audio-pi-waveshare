@@ -21,6 +21,7 @@ class USBAudioPlayer extends EventEmitter {
         this.tempDir = path.join(os.tmpdir(), 'audio-player');
         this.cacheDir = path.join(os.tmpdir(), 'audio-player-cache');
         this.defaultOutputDevice = 0; // 0 = soundcard, 1 = HDMI
+        this.deviceToken = null;
 
         // Create temp and cache directories if they don't exist
         [this.tempDir, this.cacheDir].forEach(dir => {
@@ -31,6 +32,10 @@ class USBAudioPlayer extends EventEmitter {
 
         // Load existing cache
         this.loadCache();
+    }
+
+    setDeviceToken(token) {
+        this.deviceToken = token || null;
     }
 
     /**
@@ -89,10 +94,10 @@ class USBAudioPlayer extends EventEmitter {
     getCachedFile(url) {
         const cachedPath = this.urlToPath.get(url);
         if (cachedPath && fs.existsSync(cachedPath)) {
-            console.log(`Cache hit for ${url}`);
+            console.log(`Cache hit for ${this.sanitizeUrlForLog(url)}`);
             return cachedPath;
         }
-        console.log(`Cache miss for ${url}`);
+        console.log(`Cache miss for ${this.sanitizeUrlForLog(url)}`);
         return null;
     }
 
@@ -127,18 +132,64 @@ class USBAudioPlayer extends EventEmitter {
         }
     }
 
+    sanitizeUrlForLog(url) {
+        if (!url) return url;
+        try {
+            const parsedUrl = new URL(url);
+            if (parsedUrl.searchParams.has('deviceToken')) {
+                parsedUrl.searchParams.set('deviceToken', '***');
+            }
+            return parsedUrl.toString();
+        } catch (error) {
+            return url;
+        }
+    }
+
+    sanitizePathForLog(pathnameWithQuery) {
+        if (!pathnameWithQuery) return pathnameWithQuery;
+        try {
+            const fakeUrl = new URL(`http://localhost${pathnameWithQuery}`);
+            if (fakeUrl.searchParams.has('deviceToken')) {
+                fakeUrl.searchParams.set('deviceToken', '***');
+            }
+            return fakeUrl.pathname + fakeUrl.search;
+        } catch (error) {
+            return pathnameWithQuery;
+        }
+    }
+
+    buildUrlWithDeviceToken(url) {
+        if (!url || typeof url !== 'string') {
+            return url;
+        }
+
+        if (!this.deviceToken || !url.startsWith('http')) {
+            return url;
+        }
+
+        try {
+            const parsedUrl = new URL(url);
+            parsedUrl.searchParams.set('deviceToken', this.deviceToken);
+            return parsedUrl.toString();
+        } catch (error) {
+            console.error('Failed to append device token to URL:', error);
+            return url;
+        }
+    }
+
     async downloadFile(url, retries = 3) {
-        if (!this.validateUrl(url)) {
+        const effectiveUrl = this.buildUrlWithDeviceToken(url);
+
+        if (!this.validateUrl(effectiveUrl)) {
             throw new Error(`Invalid URL format: ${url}`);
         }
 
-        console.log(`Attempting to download: ${url}`);
+        console.log(`Attempting to download: ${this.sanitizeUrlForLog(effectiveUrl)}`);
         let lastError;
 
         for (let attempt = 1; attempt <= retries; attempt++) {
             try {
-                const result = await this._downloadFileAttempt(url);
-                return result;
+                return await this._downloadFileAttempt(effectiveUrl);
             } catch (error) {
                 lastError = error;
                 console.log(`Download attempt ${attempt} failed: ${error.message}`);
@@ -177,17 +228,28 @@ class USBAudioPlayer extends EventEmitter {
 
             const protocol = url.startsWith('https:') ? https : http;
 
-            console.log('Starting download with options:', JSON.stringify(options));
+            const logOptions = {
+                ...options,
+                path: this.sanitizePathForLog(options.path)
+            };
+
+            console.log('Starting download with options:', JSON.stringify(logOptions));
 
             const request = protocol.get(options, (response) => {
                 console.log(`Got response: ${response.statusCode}`);
 
                 if (response.statusCode === 301 || response.statusCode === 302) {
-                    console.log(`Following redirect to: ${response.headers.location}`);
+                    if (response.headers.location) {
+                        const redirectTarget = new URL(response.headers.location, url).toString();
+                        console.log(`Following redirect to: ${this.sanitizeUrlForLog(redirectTarget)}`);
+                    } else {
+                        console.log('Redirect received with no location header');
+                    }
                     fileStream.close();
                     fs.unlink(tempFile, () => {});
                     if (response.headers.location) {
-                        resolve(this._downloadFileAttempt(response.headers.location));
+                        const redirectUrl = new URL(response.headers.location, url).toString();
+                        resolve(this._downloadFileAttempt(this.buildUrlWithDeviceToken(redirectUrl)));
                         return;
                     }
                     reject(new Error('Redirect with no location header'));
@@ -314,12 +376,13 @@ class USBAudioPlayer extends EventEmitter {
             let filePath;
             if (url.startsWith('http')) {
                 // Check cache first
-                filePath = this.getCachedFile(url);
+                const cacheKey = this.buildUrlWithDeviceToken(url);
+                filePath = this.getCachedFile(cacheKey);
                 if (!filePath) {
                     // Download if not in cache
                     const tempFile = await this.downloadFile(url);
                     // Cache the downloaded file
-                    filePath = await this.cacheFile(url, tempFile);
+                    filePath = await this.cacheFile(cacheKey, tempFile);
                     // Remove the temporary file
                     fs.unlink(tempFile, () => {});
                 }
