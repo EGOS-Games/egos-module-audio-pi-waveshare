@@ -3,6 +3,13 @@
 
 This guide covers the installation and configuration of Waveshare audio HATs (specifically the WM8960 Audio HAT) on a Raspberry Pi Zero 2W.
 
+**Quick Start Summary:**
+1. Enable I2S in `/boot/firmware/config.txt` (add `dtoverlay=wm8960-soundcard`)
+2. Create `/etc/asound.conf` with dmix configuration (see MCLK Configuration Issue section)
+3. Reboot and test with `aplay` or `ffmpeg`
+
+**Important:** The custom Waveshare driver may not compile on recent kernels. The built-in kernel driver with ALSA dmix configuration (documented in Troubleshooting section) provides the most reliable solution.
+
 ---
 
 ## Prerequisites
@@ -109,6 +116,102 @@ arecord -f cd -Dhw:1 | aplay -Dhw:1
 
 ## Troubleshooting
 
+### MCLK Configuration Issue (CRITICAL - Required Fix)
+
+**Problem:** The WM8960 codec requires a master clock (MCLK) signal, but the Raspberry Pi Zero 2W doesn't provide one by default. This causes the error:
+```
+[alsa @ 0x...] cannot set parameters (Invalid argument)
+Could not write header for output file #0 (incorrect codec parameters ?): Input/output error
+wm8960 1-001a: No MCLK configured
+```
+
+**Solution:** Configure ALSA to use software mixing (dmix) which bypasses the MCLK requirement.
+
+#### Step 1: Create ALSA Configuration File
+
+Create `/etc/asound.conf` with the following content:
+
+```bash
+sudo nano /etc/asound.conf
+```
+
+Add this configuration:
+
+```
+# Default PCM and control device - explicitly set to Waveshare WM8960 (card 1)
+defaults.pcm.card 1
+defaults.ctl.card 1
+
+pcm.!default {
+    type plug
+    slave.pcm "dmixer"
+}
+
+pcm.dmixer {
+    type dmix
+    ipc_key 1024
+    ipc_key_add_uid false
+    ipc_perm 0666
+    slave {
+        pcm "hw:1,0"
+        period_time 0
+        period_size 1024
+        buffer_size 8192
+        rate 44100
+        channels 2
+    }
+    bindings.0 0
+    bindings.1 1
+}
+
+ctl.!default {
+    type hw
+    card 1
+}
+```
+
+**Note:** This configuration:
+- **Explicitly sets default device to card 1** (prevents audio from going to HDMI on card 0)
+- Uses card 1 (wm8960-soundcard) - adjust if your card number is different
+- Sets up software mixing (dmix) to allow multiple applications to play audio simultaneously
+- Configures appropriate buffer sizes and sample rate for the WM8960
+- Uses proper bindings syntax (bindings.0, bindings.1 instead of nested braces)
+
+#### Step 2: Verify Configuration
+
+After creating the file, test audio playback:
+
+```bash
+# Test with a simple tone (if ffmpeg is installed)
+ffmpeg -f lavfi -i 'sine=frequency=440:duration=2' -f alsa default
+
+# Or test with an existing audio file
+aplay your_audio_file.wav
+```
+
+The audio should now play without errors!
+
+### Kernel Compatibility Issues
+
+**Important:** As of October 2025, there are known compatibility issues with certain kernel versions:
+
+- **Kernel 6.6.51** (current on Pi Zero 2W): The Waveshare driver may fail to compile with errors about incompatible pointer types
+- **Kernel 6.12.2+**: Recent kernel API changes require updated drivers
+
+**Workaround:** Instead of using the custom Waveshare driver, use the built-in kernel driver with the ALSA dmix configuration (see MCLK Configuration Issue above). This approach:
+- Works with all kernel versions
+- Doesn't require compiling custom drivers
+- Provides stable audio playback
+
+**Alternative:** If you must use the Waveshare custom driver, check their GitHub repository for kernel-specific branches:
+```bash
+cd WM8960-Audio-HAT
+git fetch --all
+git branch -r  # List available branches
+git checkout v6.12  # Example: checkout branch for kernel 6.12
+sudo ./install.sh
+```
+
 ### 64-bit OS Issues
 If you're using 64-bit Raspberry Pi OS and encounter kernel errors during installation, you may need to:
 
@@ -195,4 +298,22 @@ The WM8960 Audio HAT includes:
 
 ---
 
-*Last Updated: October 2025*
+## Configuration Summary for EGOS-Module-AV
+
+The EGOS-Module-AV `audio.js` component is configured to use the ALSA `default` device, which relies on the `/etc/asound.conf` configuration described in the MCLK Configuration Issue section above. This approach:
+
+- **Works with all kernel versions** (no custom driver compilation needed)
+- **Bypasses MCLK issues** through software mixing
+- **Allows multiple audio streams** simultaneously via dmix
+- **Provides automatic format conversion** through the `plughw` plugin
+
+The audio module will use the command:
+```bash
+ffmpeg -nostdin -loglevel error -i <audio-file> -ac 2 -ar 44100 -acodec pcm_s16le -f alsa default
+```
+
+This sends audio to the ALSA `default` device which is configured via `/etc/asound.conf` to route to the WM8960 soundcard with appropriate buffering and format conversion.
+
+---
+
+*Last Updated: October 31, 2025*
