@@ -215,9 +215,9 @@ class AVModule {
 
                                 // If URL has changed, stop the old stream
                                 if (existingStream && existingStream.url !== message.parameters.url) {
-                                    logger.info(`URL changed for trackIndex ${trackIndex}, stopping previous stream ${existingIdForIndex}`);
+                                    logger.info(`URL changed for trackId ${trackId}, stopping previous stream ${existingIdForIndex}`);
                                     this.audio.stopStream(existingIdForIndex);
-                                    trackIndexMap.delete(trackIndex);
+                                    trackIndexMap.delete(trackId);
                                 } else if (existingStream) {
                                     // URL is the same, just handle play/pause state
                                     if (existingStream.isPaused) {
@@ -245,8 +245,8 @@ class AVModule {
                                 logger.info(`URL already playing as stream ${streamId} in audio player at trackIndex ${stream.trackIndex}`);
 
                                 // If the existing stream has a different trackIndex, stop it and create a new one
-                                if (stream.trackIndex !== trackIndex) {
-                                    logger.info(`Stream has different trackIndex (${stream.trackIndex} vs ${trackIndex}), stopping and creating new`);
+                                if (stream.trackIndex !== trackId) {
+                                    logger.info(`Stream has different trackIndex (${stream.trackIndex} vs ${trackId}), stopping and creating new`);
                                     this.audio.stopStream(streamId);
                                 } else {
                                     // Same trackIndex, just manage pause state
