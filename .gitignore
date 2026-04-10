@@ -3,3 +3,6 @@ package-lock.json
 .idea/
 *.log
 *.log.*
+logs/
+tmp-cache/
+.DS_Store
