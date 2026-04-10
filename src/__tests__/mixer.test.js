@@ -71,4 +71,11 @@ describe('Mixer', () => {
         expect(state.tracks).toHaveLength(1);
         expect(state.tracks[0]).toMatchObject({ slot: 2, id: 'x', volume: 0.7 });
     });
+
+    it('_tick is a no-op when sink is null (sink death during swap)', () => {
+        mixer.setTrack(0, new SampleSource({ id: 'a', pcm: makePcm(BUFFER_FRAMES * 2, 1000) }));
+        mixer.sink = null;
+        expect(() => jest.advanceTimersByTime(30)).not.toThrow();
+        expect(sink.totalBytes).toBe(0);
+    });
 });

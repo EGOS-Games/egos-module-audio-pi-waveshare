@@ -52,9 +52,13 @@ class Mixer extends EventEmitter {
         });
         proc.on('exit', (code, sig) => {
             this.logger.warn(`aplay exited code=${code} signal=${sig}`);
-            this.aplayProc = null;
+            // Ignore exits caused by an in-progress setOutputDevice swap; that path
+            // spawns the replacement itself.
+            if (this._swapping) return;
+            if (this.aplayProc === proc) this.aplayProc = null;
+            if (this.sink === proc.stdin) this.sink = null;
             if (this.running) {
-                setTimeout(() => { if (this.running) this._spawnAplay(); }, 500);
+                setTimeout(() => { if (this.running && !this.aplayProc) this._spawnAplay(); }, 500);
             }
         });
         if (proc.stderr) proc.stderr.on('data', (d) => this.logger.warn(`aplay: ${d.toString().trim()}`));
@@ -86,11 +90,15 @@ class Mixer extends EventEmitter {
         if (device === this.alsaDevice) return;
         this.alsaDevice = device;
         if (this.aplayProc) {
+            // Block the mix loop writing to the dying stdin while we swap.
+            this._swapping = true;
             const old = this.aplayProc;
             this.aplayProc = null;
+            this.sink = null;
             try { old.stdin.end(); } catch {}
             try { old.kill(); } catch {}
             this._spawnAplay();
+            this._swapping = false;
         }
     }
 
@@ -111,6 +119,7 @@ class Mixer extends EventEmitter {
 
     _tick() {
         if (!this._canWrite) return;
+        if (!this.sink) return; // sink is gone (aplay died, respawn pending)
         const acc = new Int32Array(BUFFER_FRAMES * CHANNELS);
         for (let i = 0; i < this.slots.length; i++) {
             const t = this.slots[i];

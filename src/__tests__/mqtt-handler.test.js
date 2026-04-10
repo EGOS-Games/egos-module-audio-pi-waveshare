@@ -96,4 +96,38 @@ describe('MQTTHandler', () => {
         expect(mqtt.statePublished.length).toBeGreaterThan(before);
         expect(mqtt.statePublished[mqtt.statePublished.length - 1].id).toBe('audio1');
     });
+
+    it('rejects trackId >= maxTracks with a clear error (no setTrack call)', async () => {
+        const errorCalls = [];
+        const originalWarn = handler.logger.warn;
+        const originalError = handler.logger.error;
+        handler.logger = { ...handler.logger, warn: () => {}, error: (...a) => errorCalls.push(a) };
+        await send('play', { url: '/tmp/x.wav', trackId: 99 });
+        await new Promise((r) => setImmediate(r));
+        expect(mixer.ops.find((o) => o[0] === 'setTrack')).toBeUndefined();
+        expect(errorCalls.length).toBeGreaterThan(0);
+        expect(errorCalls[0].join(' ')).toMatch(/invalid trackId 99/);
+        handler.logger.warn = originalWarn;
+        handler.logger.error = originalError;
+    });
+
+    it('matches preloaded samples by nested path key', async () => {
+        const decoded = { pcm: Buffer.alloc(8) };
+        handler.samples.set('sfx/door', decoded);
+        await send('play', { url: 'http://host/assets/sfx/door.wav', trackId: 0 });
+        await new Promise((r) => setImmediate(r));
+        const op = mixer.ops.find((o) => o[0] === 'setTrack');
+        expect(op).toBeDefined();
+        // SampleSource exposes pcm; StreamSource does not
+        expect(op[2].pcm).toBe(decoded.pcm);
+    });
+
+    it('matches flat samples by basename', async () => {
+        const decoded = { pcm: Buffer.alloc(8) };
+        handler.samples.set('door', decoded);
+        await send('play', { url: '/tmp/somewhere/door.wav', trackId: 0 });
+        await new Promise((r) => setImmediate(r));
+        const op = mixer.ops.find((o) => o[0] === 'setTrack');
+        expect(op[2].pcm).toBe(decoded.pcm);
+    });
 });
