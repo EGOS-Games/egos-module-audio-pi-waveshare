@@ -84,10 +84,24 @@ class MQTTHandler {
         this.mixer.setTrack(slot, track);
     }
 
+    // Match a URL against loaded samples. Samples are keyed by path relative to
+    // samplesDir without extension (e.g. "sfx/door"). We check whether the URL's
+    // path ends with "<key>.wav", so both flat names ("door.wav") and nested names
+    // ("/some/host/sfx/door.wav") match their loader key.
     _matchSampleName(url) {
-        const m = url.match(/([^/\\]+)\.wav$/i);
-        if (!m) return null;
-        return m[1];
+        if (!url || typeof url !== 'string') return null;
+        const lowered = url.toLowerCase();
+        for (const key of this.samples.keys()) {
+            const suffix = `${key.toLowerCase()}.wav`;
+            if (lowered.endsWith(suffix)) {
+                // Must be preceded by a separator or be the whole path
+                const idx = lowered.length - suffix.length;
+                if (idx === 0 || lowered[idx - 1] === '/' || lowered[idx - 1] === '\\') {
+                    return key;
+                }
+            }
+        }
+        return null;
     }
 
     _resolveSlot(trackId) {
@@ -98,7 +112,9 @@ class MQTTHandler {
             throw new Error('no free track slots');
         }
         const slot = parseInt(trackId, 10);
-        if (isNaN(slot) || slot < 0) throw new Error(`invalid trackId ${trackId}`);
+        if (isNaN(slot) || slot < 0 || slot >= this.mixer.maxTracks) {
+            throw new Error(`invalid trackId ${trackId}: must be 0..${this.mixer.maxTracks - 1}`);
+        }
         return slot;
     }
 

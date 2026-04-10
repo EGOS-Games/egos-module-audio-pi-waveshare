@@ -34,17 +34,25 @@ class UrlResolver {
         const hash = crypto.createHash('md5').update(effective).digest('hex');
         const cached = path.join(this.cacheDir, `${hash}.wav`);
         if (fs.existsSync(cached)) return cached;
-        await this._download(effective, cached);
+        try {
+            await this._download(effective, cached, 0);
+        } catch (err) {
+            // Ensure partial cache files never linger — they'd be returned as
+            // corrupt cache hits on the next call.
+            try { fs.unlinkSync(cached); } catch {}
+            throw err;
+        }
         return cached;
     }
 
-    _download(url, dest) {
+    _download(url, dest, depth) {
         return new Promise((resolve, reject) => {
+            if (depth > 5) return reject(new Error(`too many redirects for ${url}`));
             const mod = url.startsWith('https') ? https : http;
             const req = mod.get(url, { timeout: 10000 }, (res) => {
                 if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
                     res.resume();
-                    return resolve(this._download(new URL(res.headers.location, url).toString(), dest));
+                    return resolve(this._download(new URL(res.headers.location, url).toString(), dest, depth + 1));
                 }
                 if (res.statusCode !== 200) {
                     res.resume();
@@ -53,7 +61,10 @@ class UrlResolver {
                 const ws = fs.createWriteStream(dest);
                 res.pipe(ws);
                 ws.on('finish', () => ws.close(() => resolve()));
-                ws.on('error', reject);
+                ws.on('error', (err) => {
+                    try { fs.unlinkSync(dest); } catch {}
+                    reject(err);
+                });
             });
             req.on('error', reject);
             req.on('timeout', () => { req.destroy(new Error('download timeout')); });

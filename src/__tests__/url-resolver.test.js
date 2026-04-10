@@ -61,4 +61,28 @@ describe('UrlResolver', () => {
         });
         await expect(r.resolve(`http://127.0.0.1:${port}/missing.wav`)).rejects.toThrow();
     });
+
+    it('rejects after too many redirects instead of looping forever', async () => {
+        const r = new UrlResolver({ cacheDir });
+        server.removeAllListeners('request');
+        server.on('request', (req, res) => {
+            res.writeHead(302, { location: `http://127.0.0.1:${port}${req.url}` });
+            res.end();
+        });
+        await expect(r.resolve(`http://127.0.0.1:${port}/loop.wav`)).rejects.toThrow(/too many redirects/);
+    });
+
+    it('does not leave a partial file in the cache on download error', async () => {
+        const r = new UrlResolver({ cacheDir });
+        server.removeAllListeners('request');
+        server.on('request', (req, res) => {
+            res.writeHead(200);
+            res.write(Buffer.alloc(10));
+            // destroy the socket to cause a stream error mid-download
+            req.socket.destroy();
+        });
+        try { await r.resolve(`http://127.0.0.1:${port}/broken.wav`); } catch {}
+        const files = fs.readdirSync(cacheDir);
+        expect(files.length).toBe(0);
+    });
 });
