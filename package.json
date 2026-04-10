@@ -1,26 +1,25 @@
 {
   "name": "egos-module-av",
-  "version": "1.0.0",
-  "description": "",
+  "version": "2.0.0",
+  "description": "EGOS audio module — Pi Zero 2W + Waveshare WM8960 software mixer",
   "main": "module-av.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "jest --colors",
+    "test:watch": "jest --watch",
+    "start": "node module-av.js"
   },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/KevinMarzec/EGOS-Module-AV.git"
-  },
-  "author": "",
-  "license": "ISC",
-  "bugs": {
-    "url": "https://github.com/KevinMarzec/EGOS-Module-AV/issues"
-  },
-  "homepage": "https://github.com/KevinMarzec/EGOS-Module-AV#readme",
   "dependencies": {
     "egos-module-sdk": "file:../egos-module-sdk",
     "uuid": "^11.1.0"
   },
+  "devDependencies": {
+    "jest": "^29.7.0"
+  },
   "engines": {
     "node": ">=20.0.0"
+  },
+  "jest": {
+    "testEnvironment": "node",
+    "testMatch": ["**/__tests__/**/*.test.js"]
   }
 }
