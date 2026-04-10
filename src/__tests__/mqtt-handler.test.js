@@ -1,0 +1,99 @@
+const { MQTTHandler } = require('../mqtt-handler');
+
+class FakeMqtt {
+    constructor() { this.handlers = {}; this.topicHandlers = {}; this.statePublished = []; }
+    onOutputMessage(id, h) { this.handlers[id] = h; }
+    onMessage(t, h) { this.topicHandlers[t] = h; }
+    publishDeviceStateMessage(id, s) { this.statePublished.push({ id, s }); }
+    publishOutputErrorMessage() {}
+    cleanup() {}
+}
+
+class FakeMixer {
+    constructor() {
+        this.ops = [];
+        this.maxTracks = 11;
+        this.state = { tracks: [], playing: false, paused: false, masterVolume: 1 };
+        this.listeners = {};
+        this.trackMap = new Map();
+    }
+    on(e, fn) { (this.listeners[e] ??= []).push(fn); }
+    emit(e, v) { (this.listeners[e] || []).forEach((fn) => fn(v)); }
+    setTrack(slot, t) { this.ops.push(['setTrack', slot, t]); this.trackMap.set(slot, t); }
+    clearTrack(slot) { this.ops.push(['clearTrack', slot]); this.trackMap.delete(slot); }
+    getTrack(slot) { return this.trackMap.get(slot) || null; }
+    setMasterVolume(v) { this.ops.push(['setMasterVolume', v]); }
+    setOutputDevice(d) { this.ops.push(['setOutputDevice', d]); }
+    getState() { return this.state; }
+}
+
+class FakeResolver {
+    constructor() { this.token = null; }
+    setDeviceToken(t) { this.token = t; }
+    async resolve(src) { return src; }
+}
+
+describe('MQTTHandler', () => {
+    let mqtt, mixer, resolver, handler;
+    beforeEach(() => {
+        mqtt = new FakeMqtt();
+        mixer = new FakeMixer();
+        resolver = new FakeResolver();
+        handler = new MQTTHandler({
+            mqttClient: mqtt,
+            mixer,
+            resolver,
+            samples: new Map(),
+            clientId: 'av-0000',
+            deviceId: 'audio1',
+        });
+        handler.start();
+    });
+    afterEach(() => handler.stop());
+
+    const send = (command, parameters = {}) => mqtt.handlers.audio1({ command, parameters });
+
+    it('play translates volume 0..100 to 0..1 and calls setTrack', async () => {
+        await send('play', { url: '/tmp/fake.wav', volume: 50, trackId: 3, loop: false });
+        await new Promise((r) => setImmediate(r));
+        const op = mixer.ops.find((o) => o[0] === 'setTrack');
+        expect(op).toBeDefined();
+        expect(op[1]).toBe(3);
+        expect(op[2].volume).toBeCloseTo(0.5);
+    });
+
+    it('stop with trackId calls clearTrack(slot)', () => {
+        send('stop', { trackId: 2 });
+        expect(mixer.ops).toContainEqual(['clearTrack', 2]);
+    });
+
+    it('stop without trackId clears all slots', () => {
+        send('stop', {});
+        const clears = mixer.ops.filter((o) => o[0] === 'clearTrack');
+        expect(clears.length).toBeGreaterThan(0);
+    });
+
+    it('volume without trackId sets master volume', () => {
+        send('volume', { volume: 80 });
+        expect(mixer.ops).toContainEqual(['setMasterVolume', 0.8]);
+    });
+
+    it('setOutput maps hdmi to plughw:2,0 and speaker to default', () => {
+        send('setOutput', { outputDevice: 'hdmi' });
+        send('setOutput', { outputDevice: 'speaker' });
+        expect(mixer.ops).toContainEqual(['setOutputDevice', 'plughw:2,0']);
+        expect(mixer.ops).toContainEqual(['setOutputDevice', 'default']);
+    });
+
+    it('token message updates resolver', () => {
+        mqtt.topicHandlers['av-0000/controller/token']({ token: 'abc' });
+        expect(resolver.token).toBe('abc');
+    });
+
+    it('publishes state on mixer trackChange', () => {
+        const before = mqtt.statePublished.length;
+        mixer.emit('trackChange', mixer.state);
+        expect(mqtt.statePublished.length).toBeGreaterThan(before);
+        expect(mqtt.statePublished[mqtt.statePublished.length - 1].id).toBe('audio1');
+    });
+});

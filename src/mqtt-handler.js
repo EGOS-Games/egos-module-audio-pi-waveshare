@@ -1,0 +1,163 @@
+const { v4: uuidv4 } = require('uuid');
+const { SampleSource } = require('./sample-source');
+const { StreamSource } = require('./stream-source');
+
+const HDMI_DEVICE = 'plughw:2,0';
+const SPEAKER_DEVICE = 'default';
+
+class MQTTHandler {
+    constructor({ mqttClient, mixer, resolver, samples, clientId, deviceId = 'audio1', logger = console }) {
+        this.mqtt = mqttClient;
+        this.mixer = mixer;
+        this.resolver = resolver;
+        this.samples = samples || new Map();
+        this.clientId = clientId;
+        this.deviceId = deviceId;
+        this.logger = logger;
+        this.lastCommand = null;
+        this.lastCommandTime = null;
+        this._heartbeat = null;
+    }
+
+    start() {
+        this.mqtt.onOutputMessage(this.deviceId, (msg) => this._handle(msg));
+        this.mqtt.onMessage(`${this.clientId}/controller/token`, (msg) => {
+            this.resolver.setDeviceToken(msg?.token || null);
+            if (this.logger.info) this.logger.info('controller token received');
+        });
+        this.mixer.on('trackChange', () => this._publishState());
+        this._heartbeat = setInterval(() => this._publishState(), 1000);
+        if (this._heartbeat.unref) this._heartbeat.unref();
+        this._publishState();
+    }
+
+    stop() {
+        if (this._heartbeat) { clearInterval(this._heartbeat); this._heartbeat = null; }
+    }
+
+    async _handle(msg) {
+        const cmd = msg?.command;
+        const p = msg?.parameters || {};
+        this.lastCommand = cmd;
+        this.lastCommandTime = Date.now();
+        try {
+            switch (cmd) {
+                case 'play':   return await this._play(p);
+                case 'stop':
+                case 'remove': return this._stop(p);
+                case 'pause':  return this._setPaused(p, true);
+                case 'resume': return this._setPaused(p, false);
+                case 'volume': return this._setVolume(p);
+                case 'loop':   return this._setLoop(p);
+                case 'setOutput': return this._setOutput(p);
+                default: this.logger.warn(`unknown audio command: ${cmd}`);
+            }
+        } catch (err) {
+            this.logger.error(`handler error on ${cmd}:`, err.message);
+            if (this.mqtt.publishOutputErrorMessage) {
+                this.mqtt.publishOutputErrorMessage(this.deviceId, { command: cmd, error: err.message });
+            }
+        } finally {
+            this._publishState();
+        }
+    }
+
+    async _play(p) {
+        if (!p.url) throw new Error('play: url required');
+        const slot = this._resolveSlot(p.trackId);
+        const volume = p.volume != null ? p.volume / 100 : 1.0;
+        const balance = p.balance != null ? p.balance : 0.5;
+        const loop = !!p.loop;
+        const id = uuidv4();
+
+        const sampleName = this._matchSampleName(p.url);
+        let track;
+        if (sampleName && this.samples.has(sampleName)) {
+            const decoded = this.samples.get(sampleName);
+            track = new SampleSource({ id, url: p.url, pcm: decoded.pcm, volume, balance, loop });
+        } else {
+            const filePath = await this.resolver.resolve(p.url);
+            track = new StreamSource({ id, url: p.url, filePath, volume, balance, loop });
+        }
+        track.on('trackComplete', () => this.mixer.clearTrack(slot));
+        track.on('error', (e) => this.logger.warn(`track error: ${e.error}`));
+        this.mixer.setTrack(slot, track);
+    }
+
+    _matchSampleName(url) {
+        const m = url.match(/([^/\\]+)\.wav$/i);
+        if (!m) return null;
+        return m[1];
+    }
+
+    _resolveSlot(trackId) {
+        if (trackId == null) {
+            for (let i = 0; i < this.mixer.maxTracks; i++) {
+                if (!this.mixer.getTrack(i)) return i;
+            }
+            throw new Error('no free track slots');
+        }
+        const slot = parseInt(trackId, 10);
+        if (isNaN(slot) || slot < 0) throw new Error(`invalid trackId ${trackId}`);
+        return slot;
+    }
+
+    _stop(p) {
+        if (p.trackId != null) {
+            this.mixer.clearTrack(parseInt(p.trackId, 10));
+        } else {
+            for (let i = 0; i < this.mixer.maxTracks; i++) this.mixer.clearTrack(i);
+        }
+    }
+
+    _setPaused(p, paused) {
+        const apply = (slot) => {
+            const t = this.mixer.getTrack(slot);
+            if (t) t.paused = paused;
+        };
+        if (p.trackId != null) apply(parseInt(p.trackId, 10));
+        else for (let i = 0; i < this.mixer.maxTracks; i++) apply(i);
+    }
+
+    _setVolume(p) {
+        const v = (p.volume ?? 100) / 100;
+        if (p.trackId != null) {
+            const t = this.mixer.getTrack(parseInt(p.trackId, 10));
+            if (t) t.volume = v;
+        } else {
+            this.mixer.setMasterVolume(v);
+        }
+    }
+
+    _setLoop(p) {
+        if (p.trackId == null) return;
+        const t = this.mixer.getTrack(parseInt(p.trackId, 10));
+        if (t) t.loop = !!p.loop;
+    }
+
+    _setOutput(p) {
+        if (p.trackId != null) this.logger.warn('setOutput: trackId ignored (output is global)');
+        const dev = p.outputDevice === 'hdmi' ? HDMI_DEVICE : SPEAKER_DEVICE;
+        this.mixer.setOutputDevice(dev);
+    }
+
+    _publishState() {
+        const s = this.mixer.getState();
+        this.mqtt.publishDeviceStateMessage(this.deviceId, {
+            playing: s.playing,
+            paused: s.paused,
+            volume: Math.round(s.masterVolume * 100),
+            balance: 0.5,
+            tracks: s.tracks.map((t) => ({
+                id: t.id, url: t.url, trackId: t.slot,
+                volume: Math.round(t.volume * 100),
+                balance: t.balance, loop: t.loop, paused: t.paused,
+            })),
+            timestamp: Date.now(),
+            lastCommand: this.lastCommand,
+            lastCommandTime: this.lastCommandTime,
+        });
+    }
+}
+
+module.exports = { MQTTHandler };
