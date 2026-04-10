@@ -1,21 +1,21 @@
 {
   "planPath": "docs/superpowers/plans/2026-04-10-rpi-waveshare-audio-mixer.md",
   "tasks": [
-    {"id": 1,  "subject": "Task 0: Scaffolding, test harness, branch setup", "status": "pending"},
-    {"id": 2,  "subject": "Task 1: Config module + constants",               "status": "pending", "blockedBy": [1]},
-    {"id": 3,  "subject": "Task 2: WAV decoder",                              "status": "pending", "blockedBy": [2]},
-    {"id": 4,  "subject": "Task 3: Ring buffer",                              "status": "pending", "blockedBy": [2]},
-    {"id": 5,  "subject": "Task 4: Peak limiter",                             "status": "pending", "blockedBy": [2]},
-    {"id": 6,  "subject": "Task 5: Track base + SampleSource",                "status": "pending", "blockedBy": [2, 3]},
-    {"id": 7,  "subject": "Task 6: StreamSource (disk-streamed WAV)",         "status": "pending", "blockedBy": [4, 6]},
-    {"id": 8,  "subject": "Task 7: Mixer core + mix loop",                    "status": "pending", "blockedBy": [5, 6, 7]},
-    {"id": 9,  "subject": "Task 8: Sample loader",                            "status": "pending", "blockedBy": [3, 8]},
-    {"id": 10, "subject": "Task 9: URL resolver",                             "status": "pending", "blockedBy": [9]},
-    {"id": 11, "subject": "Task 10: MQTT handler",                            "status": "pending", "blockedBy": [8, 9, 10]},
-    {"id": 12, "subject": "Task 11: Entrypoint + lifecycle",                  "status": "pending", "blockedBy": [11]},
-    {"id": 13, "subject": "Task 12: Remove obsolete files",                   "status": "pending", "blockedBy": [12]},
-    {"id": 14, "subject": "Task 13: Architecture documentation",              "status": "pending", "blockedBy": [13]},
-    {"id": 15, "subject": "Task 14: Pi integration test checklist",           "status": "pending", "blockedBy": [14]}
+    {"id": 1,  "subject": "Task 0: Scaffolding, test harness, branch setup", "status": "completed"},
+    {"id": 2,  "subject": "Task 1: Config module + constants",               "status": "completed", "blockedBy": [1]},
+    {"id": 3,  "subject": "Task 2: WAV decoder",                              "status": "completed", "blockedBy": [2]},
+    {"id": 4,  "subject": "Task 3: Ring buffer",                              "status": "completed", "blockedBy": [2]},
+    {"id": 5,  "subject": "Task 4: Peak limiter",                             "status": "completed", "blockedBy": [2]},
+    {"id": 6,  "subject": "Task 5: Track base + SampleSource",                "status": "completed", "blockedBy": [2, 3]},
+    {"id": 7,  "subject": "Task 6: StreamSource (disk-streamed WAV)",         "status": "completed", "blockedBy": [4, 6]},
+    {"id": 8,  "subject": "Task 7: Mixer core + mix loop",                    "status": "completed", "blockedBy": [5, 6, 7]},
+    {"id": 9,  "subject": "Task 8: Sample loader",                            "status": "completed", "blockedBy": [3, 8]},
+    {"id": 10, "subject": "Task 9: URL resolver",                             "status": "completed", "blockedBy": [9]},
+    {"id": 11, "subject": "Task 10: MQTT handler",                            "status": "completed", "blockedBy": [8, 9, 10]},
+    {"id": 12, "subject": "Task 11: Entrypoint + lifecycle",                  "status": "completed", "blockedBy": [11]},
+    {"id": 13, "subject": "Task 12: Remove obsolete files",                   "status": "completed", "blockedBy": [12]},
+    {"id": 14, "subject": "Task 13: Architecture documentation",              "status": "completed", "blockedBy": [13]},
+    {"id": 15, "subject": "Task 14: Pi integration test checklist",           "status": "completed", "blockedBy": [14]}
   ],
-  "lastUpdated": "2026-04-10"
+  "lastUpdated": "2026-04-10T19:00:00Z"
 }
