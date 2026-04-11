@@ -44,7 +44,7 @@ describe('MQTTHandler', () => {
             mixer,
             resolver,
             samples: new Map(),
-            clientId: 'av-0000',
+            clientId: 'audio-0000',
             deviceId: 'audio1',
         });
         handler.start();
@@ -86,7 +86,7 @@ describe('MQTTHandler', () => {
     });
 
     it('token message updates resolver', () => {
-        mqtt.topicHandlers['av-0000/controller/token']({ token: 'abc' });
+        mqtt.topicHandlers['audio-0000/controller/token']({ token: 'abc' });
         expect(resolver.token).toBe('abc');
     });
 

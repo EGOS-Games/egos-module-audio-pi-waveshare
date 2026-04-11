@@ -1,12 +1,16 @@
 {
-  "name": "egos-module-av",
+  "name": "egos-module-audio",
   "version": "2.0.0",
   "description": "EGOS audio module — Pi Zero 2W + Waveshare WM8960 software mixer",
-  "main": "module-av.js",
+  "main": "module-audio.js",
   "scripts": {
     "test": "jest --colors",
     "test:watch": "jest --watch",
-    "start": "node module-av.js"
+    "start": "node module-audio.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/EGOS-Games/egos-module-audio.git"
   },
   "dependencies": {
     "egos-module-sdk": "file:../egos-module-sdk",

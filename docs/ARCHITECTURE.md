@@ -54,7 +54,7 @@ Audio-only software mixer for Raspberry Pi Zero 2W + Waveshare WM8960 HAT.
 
 | File | Role |
 |---|---|
-| `module-av.js` | Entrypoint; wires everything and handles shutdown signals. |
+| `module-audio.js` | Entrypoint; wires everything and handles shutdown signals. |
 | `src/config.js` | Env-var config with defaults. |
 | `src/constants.js` | Audio format constants. |
 | `src/mixer.js` | Owns aplay, runs the mix loop, manages track slots. |
@@ -88,7 +88,7 @@ Audio-only software mixer for Raspberry Pi Zero 2W + Waveshare WM8960 HAT.
 
 | Var | Default | Meaning |
 |---|---|---|
-| `CLIENT_ID` | `av-0000` | MQTT client id |
+| `CLIENT_ID` | derived from wlan0/eth0 MAC as `audio-<last6hex>`, or `audio-0000` on dev | MQTT client id |
 | `ALSA_DEVICE` | `default` | ALSA device for aplay |
 | `MAX_TRACKS` | `11` | Number of track slots |
 | `SAMPLES_DIR` | `<module>/data/audio` | Preloaded WAV scan root |

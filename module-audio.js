@@ -8,7 +8,7 @@ const { loadSamples } = require('./src/sample-loader');
 const { MQTTHandler } = require('./src/mqtt-handler');
 
 async function main() {
-    logger.info(`egos-module-av starting (clientId=${config.clientId}, alsa=${config.alsaDevice})`);
+    logger.info(`egos-module-audio starting (clientId=${config.clientId}, alsa=${config.alsaDevice})`);
 
     const samples = await loadSamples(config.samplesDir, { logger, maxBytes: config.maxSampleSizeBytes });
     logger.info(`loaded ${samples.size} preloaded samples from ${config.samplesDir}`);
