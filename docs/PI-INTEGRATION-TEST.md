@@ -14,7 +14,7 @@ Run these manually on the Pi after deploying the `feature/rpi-waveshare-audio` b
 ## Smoke
 
 - [ ] `npm start` logs:
-  - `egos-module-av starting ...`
+  - `egos-module-audio starting ...` with a `clientId=audio-<6 hex from MAC>`
   - `loaded N preloaded samples from ...`
   - `aplay` spawns without error (no MCLK errors in stderr)
 - [ ] `top` shows the node process using <15% CPU at idle
@@ -22,7 +22,7 @@ Run these manually on the Pi after deploying the `feature/rpi-waveshare-audio` b
 
 ## MQTT commands
 
-Send from an MQTT client (e.g. `mosquitto_pub`) or via egos-cloud to `av-0000/device/audio1/output`:
+Send from an MQTT client (e.g. `mosquitto_pub`) or via egos-cloud to `<clientId>/device/audio1/output` (replace `<clientId>` with the actual value the module logs on startup, e.g. `audio-a1b2c3`):
 
 - [ ] `{"command":"play","parameters":{"url":"/home/pi/.../test-tone.wav","trackId":0,"volume":80}}` → audio plays from speaker
 - [ ] `{"command":"volume","parameters":{"trackId":0,"volume":30}}` → volume drops in real time (no restart)
@@ -44,6 +44,6 @@ Send from an MQTT client (e.g. `mosquitto_pub`) or via egos-cloud to `av-0000/de
 
 ## State publishing
 
-- [ ] Subscribe to `av-0000/device/audio1/state` — heartbeat arrives every 1 s with current tracks array
+- [ ] Subscribe to `<clientId>/device/audio1/state` — heartbeat arrives every 1 s with current tracks array
 - [ ] After each command the state update reflects the new mixer state within ~50 ms
 - [ ] `lastCommand` and `lastCommandTime` fields update on every command

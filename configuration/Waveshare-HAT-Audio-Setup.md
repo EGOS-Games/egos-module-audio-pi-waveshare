@@ -298,9 +298,9 @@ The WM8960 Audio HAT includes:
 
 ---
 
-## Configuration Summary for EGOS-Module-AV
+## Configuration Summary for EGOS-Module-Audio
 
-The EGOS-Module-AV `audio.js` component is configured to use the ALSA `default` device, which relies on the `/etc/asound.conf` configuration described in the MCLK Configuration Issue section above. This approach:
+The EGOS-Module-Audio `audio.js` component is configured to use the ALSA `default` device, which relies on the `/etc/asound.conf` configuration described in the MCLK Configuration Issue section above. This approach:
 
 - **Works with all kernel versions** (no custom driver compilation needed)
 - **Bypasses MCLK issues** through software mixing
