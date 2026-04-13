@@ -53,9 +53,9 @@ class MQTTHandler {
                 default: this.logger.warn(`unknown audio command: ${cmd}`);
             }
         } catch (err) {
-            this.logger.error(`handler error on ${cmd}:`, err.message);
+            this.logger.error(`handler error on ${cmd}:`, err && (err.stack || err.message || err));
             if (this.mqtt.publishOutputErrorMessage) {
-                this.mqtt.publishOutputErrorMessage(this.deviceId, { command: cmd, error: err.message });
+                this.mqtt.publishOutputErrorMessage(this.deviceId, { command: cmd, error: (err && (err.message || String(err))) || 'unknown error' });
             }
         } finally {
             this._publishState();
