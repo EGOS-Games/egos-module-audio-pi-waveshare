@@ -124,9 +124,14 @@ class MQTTHandler {
             } catch (e) {
                 throw new Error(`new StreamSource failed: ${formatError(e)}`);
             }
-            this.logger.info(`_play: StreamSource created id=${id}`);
+            const durSec = track.totalFrames > 0 ? (track.totalFrames / 44100).toFixed(2) : 'unknown';
+            this.logger.info(`_play: StreamSource created id=${id} fileSize=${track.fileSize} totalFrames=${track.totalFrames} duration=${durSec}s`);
         }
-        track.on('trackComplete', () => this.mixer.clearTrack(slot));
+        track.on('trackComplete', () => {
+            const pos = (track.framesPlayed / 44100).toFixed(2);
+            this.logger.info(`trackComplete slot=${slot} id=${track.id} playedSec=${pos}`);
+            this.mixer.clearTrack(slot);
+        });
         track.on('error', (e) => this.logger.warn(`track error: ${formatError(e && e.error ? e.error : e)}`));
         try {
             this.mixer.setTrack(slot, track);

@@ -16,11 +16,12 @@ class StreamSource extends Track {
         this._completedFired = false;
         // Total frames = (file size - WAV header) / bytes-per-frame. Only valid
         // for canonical 44.1k/16/stereo WAV (the contract for this module).
+        this.fileSize = 0;
         try {
-            const sz = fs.statSync(this.filePath).size;
-            const dataBytes = Math.max(0, sz - WAV_HEADER_BYTES);
+            this.fileSize = fs.statSync(this.filePath).size;
+            const dataBytes = Math.max(0, this.fileSize - WAV_HEADER_BYTES);
             this.totalFrames = Math.floor(dataBytes / BYTES_PER_FRAME);
-        } catch {
+        } catch (e) {
             this.totalFrames = 0;
         }
         this._openStream();

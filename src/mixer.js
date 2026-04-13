@@ -19,6 +19,13 @@ class Mixer extends EventEmitter {
         this.timer = null;
         this.running = false;
         this._canWrite = true;
+        // Diagnostic counters — how many tick iterations have actually written
+        // audio to the sink since last report. Logged once per second so we
+        // can see at a glance whether the mix loop is alive and productive.
+        this._ticksSinceLog = 0;
+        this._bytesWrittenSinceLog = 0;
+        this._ticksSkippedSinceLog = 0;
+        this._statsTimer = null;
     }
 
     start() {
@@ -28,13 +35,17 @@ class Mixer extends EventEmitter {
         }
         this.timer = setInterval(() => this._tick(), BUFFER_INTERVAL_MS);
         if (this.timer && this.timer.unref) this.timer.unref();
+        this._statsTimer = setInterval(() => this._logStats(), 1000);
+        if (this._statsTimer && this._statsTimer.unref) this._statsTimer.unref();
         this.running = true;
+        this.logger.info(`mixer started device=${this.alsaDevice}`);
     }
 
     stop() {
         if (!this.running) return;
         this.running = false;
         if (this.timer) { clearInterval(this.timer); this.timer = null; }
+        if (this._statsTimer) { clearInterval(this._statsTimer); this._statsTimer = null; }
         for (let i = 0; i < this.slots.length; i++) this.clearTrack(i);
         if (this.aplayProc) {
             try { this.aplayProc.stdin.end(); } catch {}
@@ -43,11 +54,23 @@ class Mixer extends EventEmitter {
         }
     }
 
+    _logStats() {
+        const active = this.slots.filter((s) => s && !s.stopped).length;
+        if (active === 0 && this._ticksSinceLog === 0 && this._ticksSkippedSinceLog === 0) return;
+        this.logger.info(
+            `mixer stats: active=${active} ticks=${this._ticksSinceLog} skipped=${this._ticksSkippedSinceLog} bytesOut=${this._bytesWrittenSinceLog} aplay=${this.aplayProc ? 'up' : 'DOWN'} sink=${this.sink ? 'ok' : 'null'} canWrite=${this._canWrite}`
+        );
+        this._ticksSinceLog = 0;
+        this._bytesWrittenSinceLog = 0;
+        this._ticksSkippedSinceLog = 0;
+    }
+
     _spawnAplay() {
         const args = ['-q', '-D', this.alsaDevice, '-f', 'S16_LE', '-r', String(SAMPLE_RATE), '-c', String(CHANNELS), '-t', 'raw'];
+        this.logger.info(`spawning aplay: aplay ${args.join(' ')}`);
         const proc = spawn('aplay', args, { stdio: ['pipe', 'ignore', 'pipe'] });
         proc.on('error', (err) => {
-            this.logger.error('aplay spawn error:', err);
+            this.logger.error(`aplay spawn error: ${err && err.message ? err.message : err}`);
             this.emit('error', err);
         });
         proc.on('exit', (code, sig) => {
@@ -128,8 +151,8 @@ class Mixer extends EventEmitter {
     }
 
     _tick() {
-        if (!this._canWrite) return;
-        if (!this.sink) return; // sink is gone (aplay died, respawn pending)
+        if (!this._canWrite) { this._ticksSkippedSinceLog++; return; }
+        if (!this.sink) { this._ticksSkippedSinceLog++; return; } // sink is gone (aplay died, respawn pending)
         const acc = new Int32Array(BUFFER_FRAMES * CHANNELS);
         for (let i = 0; i < this.slots.length; i++) {
             const t = this.slots[i];
@@ -151,6 +174,8 @@ class Mixer extends EventEmitter {
         const out = Buffer.from(limited.buffer, limited.byteOffset, limited.byteLength);
         const ok = this.sink.write(out);
         if (ok === false) this._canWrite = false;
+        this._ticksSinceLog++;
+        this._bytesWrittenSinceLog += out.length;
     }
 }
 
