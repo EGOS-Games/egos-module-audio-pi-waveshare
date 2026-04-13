@@ -34,6 +34,8 @@ class MQTTHandler {
         this.logger = logger;
         this.lastCommand = null;
         this.lastCommandTime = null;
+        this.lastError = null;
+        this.lastErrorTime = null;
         this._heartbeat = null;
     }
 
@@ -61,19 +63,26 @@ class MQTTHandler {
         this.logger.info(`handler received ${cmd} params=${safeJson(p)}`);
         try {
             switch (cmd) {
-                case 'play':   return await this._play(p);
+                case 'play':      await this._play(p); break;
                 case 'stop':
-                case 'remove': return this._stop(p);
-                case 'pause':  return this._setPaused(p, true);
-                case 'resume': return this._setPaused(p, false);
-                case 'volume': return this._setVolume(p);
-                case 'loop':   return this._setLoop(p);
-                case 'setOutput': return this._setOutput(p);
-                default: this.logger.warn(`unknown audio command: ${cmd}`);
+                case 'remove':    this._stop(p); break;
+                case 'pause':     this._setPaused(p, true); break;
+                case 'resume':    this._setPaused(p, false); break;
+                case 'volume':    this._setVolume(p); break;
+                case 'loop':      this._setLoop(p); break;
+                case 'setOutput': this._setOutput(p); break;
+                default:
+                    this.logger.warn(`unknown audio command: ${cmd}`);
+                    return;
             }
+            // Successful command — clear any prior error so studio UI reflects current state.
+            this.lastError = null;
+            this.lastErrorTime = null;
         } catch (err) {
             const detail = formatError(err);
             this.logger.error(`handler error on ${cmd}: ${detail}`);
+            this.lastError = `${cmd}: ${err && err.message ? err.message : detail}`;
+            this.lastErrorTime = Date.now();
             if (this.mqtt.publishOutputErrorMessage) {
                 this.mqtt.publishOutputErrorMessage(this.deviceId, { command: cmd, error: detail });
             }
@@ -213,6 +222,8 @@ class MQTTHandler {
             timestamp: Date.now(),
             lastCommand: this.lastCommand,
             lastCommandTime: this.lastCommandTime,
+            lastError: this.lastError,
+            lastErrorTime: this.lastErrorTime,
         });
     }
 }
