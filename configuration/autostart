@@ -1,0 +1,29 @@
+# This goes in /home/pi/.config/openbox/autostart
+
+# Disable screen blanking
+xset s off
+xset s noblank
+xset -dpms
+
+# Setup screens
+xrandr --output DSI-1 --mode 800x480 --pos 0x0 --primary
+xrandr --output HDMI-1-1 --off
+xrandr --output HDMI-1-2 --mode 1920x1080 --pos 0x480
+
+xinput map-to-output 6 DSI-1
+
+setxkbmap -option terminate:ctrl_alt_bksp
+
+
+# Hide mouse cursor
+unclutter -idle 0 &
+
+# Start Chromium
+sed -i 's/"exited_cleanly":false/"exited_cleanly":true/' ~/.config/chromium/'Local State'
+sed -i 's/"exited_cleanly":false/"exited_cleanly":true/; s/"exit_type":"[^"]\+"/"exit_type":"Normal"/' ~/.config/chromium/Default/Preferences
+
+chromium-browser --kiosk --autoplay-policy=no-user-gesture-required --new-window --incognito --disable-infobars --window-position=0,0 --user-data-dir=/tmp/monitor1 'file:///home/pi/EGOS/EGOS-Module-AV/configuration/video.html' &
+chromium-browser --kiosk --autoplay-policy=no-user-gesture-required --new-window --incognito --disable-infobars --window-position=0,480 --user-data-dir=/tmp/monitor2 'file:///home/pi/EGOS/EGOS-Module-AV/configuration/video.html' &
+
+
+
