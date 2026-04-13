@@ -12,6 +12,12 @@ class Track extends EventEmitter {
         this.loop = loop;
         this.paused = false;
         this.stopped = false;
+        // Subclasses set totalFrames once they know the source length, and
+        // increment framesPlayed in readFrames whenever they advance through
+        // real audio data (not silence/pause/stop). On loop restart, reset
+        // framesPlayed to 0 so position reflects the current iteration.
+        this.framesPlayed = 0;
+        this.totalFrames = 0;
     }
     readFrames(_nFrames) { throw new Error('not implemented'); }
     stop() {

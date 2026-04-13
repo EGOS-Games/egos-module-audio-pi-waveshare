@@ -46,7 +46,9 @@ class MQTTHandler {
             if (this.logger.info) this.logger.info('controller token received');
         });
         this.mixer.on('trackChange', () => this._publishState());
-        this._heartbeat = setInterval(() => this._publishState(), 1000);
+        // 4 Hz heartbeat — fast enough for a smooth progress bar in the studio
+        // UI without flooding the bus. State payload is ~300 bytes per slot.
+        this._heartbeat = setInterval(() => this._publishState(), 250);
         if (this._heartbeat.unref) this._heartbeat.unref();
         this._publishState();
     }
@@ -218,6 +220,8 @@ class MQTTHandler {
                 id: t.id, url: t.url, trackId: t.slot,
                 volume: Math.round(t.volume * 100),
                 balance: t.balance, loop: t.loop, paused: t.paused,
+                position: t.position,
+                duration: t.duration,
             })),
             timestamp: Date.now(),
             lastCommand: this.lastCommand,

@@ -107,7 +107,17 @@ class Mixer extends EventEmitter {
         for (let i = 0; i < this.slots.length; i++) {
             const t = this.slots[i];
             if (!t) continue;
-            tracks.push({ slot: i, id: t.id, url: t.url, volume: t.volume, balance: t.balance, loop: t.loop, paused: t.paused });
+            tracks.push({
+                slot: i,
+                id: t.id,
+                url: t.url,
+                volume: t.volume,
+                balance: t.balance,
+                loop: t.loop,
+                paused: t.paused,
+                position: t.totalFrames > 0 ? t.framesPlayed / SAMPLE_RATE : 0,
+                duration: t.totalFrames > 0 ? t.totalFrames / SAMPLE_RATE : 0,
+            });
         }
         return {
             masterVolume: this.masterVolume,

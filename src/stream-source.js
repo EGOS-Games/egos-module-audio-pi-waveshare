@@ -14,6 +14,15 @@ class StreamSource extends Track {
         this.eof = false;
         this._pendingOverflow = null;
         this._completedFired = false;
+        // Total frames = (file size - WAV header) / bytes-per-frame. Only valid
+        // for canonical 44.1k/16/stereo WAV (the contract for this module).
+        try {
+            const sz = fs.statSync(this.filePath).size;
+            const dataBytes = Math.max(0, sz - WAV_HEADER_BYTES);
+            this.totalFrames = Math.floor(dataBytes / BYTES_PER_FRAME);
+        } catch {
+            this.totalFrames = 0;
+        }
         this._openStream();
     }
 
@@ -64,17 +73,25 @@ class StreamSource extends Track {
         if (this.ring.available >= need) {
             const out = this.ring.read(need);
             this._drain();
+            this.framesPlayed += nFrames;
             return out;
         }
         const out = Buffer.alloc(need);
+        let realBytes = 0;
         if (this.ring.available > 0) {
-            const partial = this.ring.read(this.ring.available);
-            if (partial) partial.copy(out, 0);
+            const avail = this.ring.available;
+            const partial = this.ring.read(avail);
+            if (partial) {
+                partial.copy(out, 0);
+                realBytes = partial.length;
+            }
         }
         this._drain();
+        this.framesPlayed += Math.floor(realBytes / BYTES_PER_FRAME);
         if (this.eof && this.ring.available === 0) {
             if (this.loop) {
                 this._openStream();
+                this.framesPlayed = 0;
             } else if (!this._completedFired) {
                 this._completedFired = true;
                 this.emit('trackComplete', { id: this.id, url: this.url, slot: this.slot });

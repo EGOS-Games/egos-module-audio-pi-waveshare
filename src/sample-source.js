@@ -7,6 +7,7 @@ class SampleSource extends Track {
         this.pcm = opts.pcm;
         this.offset = 0;
         this.completed = false;
+        this.totalFrames = Math.floor(this.pcm.length / BYTES_PER_FRAME);
     }
 
     readFrames(nFrames) {
@@ -25,6 +26,7 @@ class SampleSource extends Track {
             if (this.offset >= this.pcm.length) {
                 if (this.loop) {
                     this.offset = 0;
+                    this.framesPlayed = 0;
                 } else {
                     this.completed = true;
                     this.emit('trackComplete', { id: this.id, url: this.url, slot: this.slot });
@@ -32,6 +34,7 @@ class SampleSource extends Track {
                 }
             }
         }
+        this.framesPlayed += Math.floor(written / BYTES_PER_FRAME);
         return out;
     }
 }
