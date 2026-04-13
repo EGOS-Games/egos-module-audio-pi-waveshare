@@ -2,6 +2,24 @@ const { v4: uuidv4 } = require('uuid');
 const { SampleSource } = require('./sample-source');
 const { StreamSource } = require('./stream-source');
 
+function formatError(err) {
+    if (err == null) return 'null';
+    if (err instanceof Error) {
+        const parts = [];
+        if (err.name && err.name !== 'Error') parts.push(err.name);
+        parts.push(err.message || '(no message)');
+        if (err.code) parts.push(`code=${err.code}`);
+        if (err.stack) parts.push(`\n${err.stack}`);
+        return parts.join(' ');
+    }
+    try { return typeof err === 'string' ? err : JSON.stringify(err); }
+    catch { return String(err); }
+}
+
+function safeJson(v) {
+    try { return JSON.stringify(v); } catch { return String(v); }
+}
+
 const HDMI_DEVICE = 'plughw:2,0';
 const SPEAKER_DEVICE = 'default';
 
@@ -40,6 +58,7 @@ class MQTTHandler {
         const p = msg?.parameters || {};
         this.lastCommand = cmd;
         this.lastCommandTime = Date.now();
+        this.logger.info(`handler received ${cmd} params=${safeJson(p)}`);
         try {
             switch (cmd) {
                 case 'play':   return await this._play(p);
@@ -53,9 +72,10 @@ class MQTTHandler {
                 default: this.logger.warn(`unknown audio command: ${cmd}`);
             }
         } catch (err) {
-            this.logger.error(`handler error on ${cmd}:`, err && (err.stack || err.message || err));
+            const detail = formatError(err);
+            this.logger.error(`handler error on ${cmd}: ${detail}`);
             if (this.mqtt.publishOutputErrorMessage) {
-                this.mqtt.publishOutputErrorMessage(this.deviceId, { command: cmd, error: (err && (err.message || String(err))) || 'unknown error' });
+                this.mqtt.publishOutputErrorMessage(this.deviceId, { command: cmd, error: detail });
             }
         } finally {
             this._publishState();
@@ -63,25 +83,46 @@ class MQTTHandler {
     }
 
     async _play(p) {
+        this.logger.info(`_play: enter url=${p && p.url} trackId=${p && p.trackId} volume=${p && p.volume} balance=${p && p.balance} loop=${p && p.loop}`);
         if (!p.url) throw new Error('play: url required');
         const slot = this._resolveSlot(p.trackId);
+        this.logger.info(`_play: resolved slot=${slot}`);
         const volume = p.volume != null ? p.volume / 100 : 1.0;
         const balance = p.balance != null ? p.balance : 0.5;
         const loop = !!p.loop;
         const id = uuidv4();
 
         const sampleName = this._matchSampleName(p.url);
+        this.logger.info(`_play: sampleName=${sampleName} preloadedMatch=${!!(sampleName && this.samples.has(sampleName))}`);
         let track;
         if (sampleName && this.samples.has(sampleName)) {
             const decoded = this.samples.get(sampleName);
             track = new SampleSource({ id, url: p.url, pcm: decoded.pcm, volume, balance, loop });
+            this.logger.info(`_play: SampleSource created id=${id}`);
         } else {
-            const filePath = await this.resolver.resolve(p.url);
-            track = new StreamSource({ id, url: p.url, filePath, volume, balance, loop });
+            this.logger.info(`_play: resolving url via UrlResolver...`);
+            let filePath;
+            try {
+                filePath = await this.resolver.resolve(p.url);
+            } catch (e) {
+                throw new Error(`resolver.resolve failed: ${formatError(e)}`);
+            }
+            this.logger.info(`_play: resolved filePath=${filePath}`);
+            try {
+                track = new StreamSource({ id, url: p.url, filePath, volume, balance, loop });
+            } catch (e) {
+                throw new Error(`new StreamSource failed: ${formatError(e)}`);
+            }
+            this.logger.info(`_play: StreamSource created id=${id}`);
         }
         track.on('trackComplete', () => this.mixer.clearTrack(slot));
-        track.on('error', (e) => this.logger.warn(`track error: ${e.error}`));
-        this.mixer.setTrack(slot, track);
+        track.on('error', (e) => this.logger.warn(`track error: ${formatError(e && e.error ? e.error : e)}`));
+        try {
+            this.mixer.setTrack(slot, track);
+        } catch (e) {
+            throw new Error(`mixer.setTrack failed: ${formatError(e)}`);
+        }
+        this.logger.info(`_play: mixer.setTrack done slot=${slot}`);
     }
 
     // Match a URL against loaded samples. Samples are keyed by path relative to
