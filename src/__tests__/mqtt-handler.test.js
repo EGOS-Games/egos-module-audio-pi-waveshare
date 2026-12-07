@@ -125,6 +125,34 @@ describe('MQTTHandler', () => {
         expect(lastState().outputDevice).toBe(1);
     });
 
+    // Matches the engine's audioOutputDevice and the virtual controller: names
+    // in any case, trimmed; on play, an unreadable value (the Studio's '')
+    // leaves the output alone.
+    it.each([
+        ['HDMI', 'plughw:2,0', 1], [' hdmi ', 'plughw:2,0', 1], [' 1 ', 'plughw:2,0', 1],
+        ['Speaker', 'default', 0], [' SPEAKER ', 'default', 0],
+    ])('setOutput %s (any case, trimmed) goes to %s', (value, alsa, code) => {
+        send('setOutput', { outputDevice: value });
+        expect(mixer.ops[mixer.ops.length - 1]).toEqual(['setOutputDevice', alsa]);
+        expect(lastState().outputDevice).toBe(code);
+    });
+
+    it.each(['', '  ', 'usb', null])('play with outputDevice %p leaves the output alone', async (value) => {
+        send('setOutput', { outputDevice: 'hdmi' });
+        const before = mixer.ops.filter((o) => o[0] === 'setOutputDevice').length;
+        await send('play', { url: '/tmp/fake.wav', trackId: 4, outputDevice: value });
+        await new Promise((r) => setImmediate(r));
+        expect(mixer.ops.filter((o) => o[0] === 'setOutputDevice').length).toBe(before);
+        expect(lastState().outputDevice).toBe(1);
+    });
+
+    it('play with " HDMI " switches to HDMI', async () => {
+        await send('play', { url: '/tmp/fake.wav', trackId: 5, outputDevice: ' HDMI ' });
+        await new Promise((r) => setImmediate(r));
+        expect(mixer.ops).toContainEqual(['setOutputDevice', 'plughw:2,0']);
+        expect(lastState().outputDevice).toBe(1);
+    });
+
     it('state reports the output from the start: 0 on the default device', () => {
         mixer.emit('trackChange', mixer.state);
         expect(lastState().outputDevice).toBe(0);

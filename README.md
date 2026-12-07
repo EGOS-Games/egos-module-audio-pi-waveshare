@@ -32,12 +32,12 @@ Commands arrive on `{clientId}/device/audio1/output` with shape `{ command, para
 
 | Command | Parameters | Effect |
 |---|---|---|
-| `play` | `url`, `trackId?`, `volume?` (0–100), `balance?` (0–1), `loop?`, `outputDevice?` (0 \| 1) | Start a track. If `url` matches a preloaded sample name it plays from memory, otherwise it's streamed from disk after download. `trackId` omitted → first free slot. An `outputDevice` switches the device's output first, as `setOutput` does. |
+| `play` | `url`, `trackId?`, `volume?` (0–100), `balance?` (0–1), `loop?`, `outputDevice?` (0 \| 1) | Start a track. If `url` matches a preloaded sample name it plays from memory, otherwise it's streamed from disk after download. `trackId` omitted → first free slot. An `outputDevice` switches the device's output first, as `setOutput` does; an empty or unreadable one leaves the output alone. |
 | `stop` / `remove` | `trackId?` | Stop one slot, or all slots if omitted. |
 | `pause` / `resume` | `trackId?` | Pause/resume one slot or all. |
 | `volume` | `volume` (0–100), `trackId?` | Per-track volume, or master volume if `trackId` omitted. |
 | `loop` | `trackId`, `loop` (bool) | Toggle loop on an active track. |
-| `setOutput` | `outputDevice`: `0` (Speaker) or `1` (HDMI); `'speaker'`/`'hdmi'` still accepted | Swap the ALSA output globally by respawning `aplay` (0 → `default`, 1 → `plughw:2,0`). Missing or anything else is the speaker. The output is one per device; `trackId` is ignored (egos-cloud#1612). |
+| `setOutput` | `outputDevice`: `0` (Speaker) or `1` (HDMI); `'speaker'`/`'hdmi'` still accepted (any case, trimmed) | Swap the ALSA output globally by respawning `aplay` (0 → `default`, 1 → `plughw:2,0`). Missing or anything else is the speaker. The output is one per device; `trackId` is ignored (egos-cloud#1612). |
 
 State is published on `{clientId}/device/audio1/state` and includes `playing`, `paused`, master `volume`, `outputDevice` (0 Speaker, 1 HDMI; the device's one output), and the list of active tracks.
 

@@ -24,12 +24,19 @@ const HDMI_DEVICE = 'plughw:2,0';
 const SPEAKER_DEVICE = 'default';
 
 /**
- * The bus value for an output (egos-cloud#1612, Kevin 2026-12-07):
- * 0 Speaker, 1 HDMI. The old 'speaker'/'hdmi' still work, so a controller
- * sending them keeps working; anything else, or nothing, is the speaker.
+ * The bus value for an output (egos-cloud#1612, Kevin 2026-12-07): 0 Speaker,
+ * 1 HDMI, as the engine's audioOutputDevice reads it: 0/1, '0'/'1' and the
+ * names 'speaker'/'hdmi', in any case and trimmed. Anything else, or nothing,
+ * is undefined, which each command handles (play leaves the output alone,
+ * setOutput falls back to the speaker).
  */
-function outputDeviceCode(value) {
-    return value === 1 || value === '1' || value === 'hdmi' ? 1 : 0;
+function readOutputDevice(value) {
+    if (value === 0 || value === 1) return value;
+    if (typeof value !== 'string') return undefined;
+    const key = value.trim().toLowerCase();
+    if (key === '0' || key === 'speaker') return 0;
+    if (key === '1' || key === 'hdmi') return 1;
+    return undefined;
 }
 
 class MQTTHandler {
@@ -107,8 +114,10 @@ class MQTTHandler {
     async _play(p) {
         this.logger.info(`_play: enter url=${p && p.url} trackId=${p && p.trackId} volume=${p && p.volume} balance=${p && p.balance} loop=${p && p.loop}`);
         if (!p.url) throw new Error('play: url required');
-        // A play may choose the device's output (egos-cloud#1612); none leaves it as it is.
-        if (p.outputDevice !== undefined && p.outputDevice !== null) this._applyOutputDevice(p.outputDevice);
+        // A play may choose the device's output (egos-cloud#1612). None, or one
+        // that can't be read (the Studio sends ''), leaves it as it is.
+        const output = readOutputDevice(p.outputDevice);
+        if (output !== undefined) this._applyOutputDevice(output);
         const slot = this._resolveSlot(p.trackId);
         this.logger.info(`_play: resolved slot=${slot}`);
         const volume = p.volume != null ? p.volume / 100 : 1.0;
@@ -223,12 +232,13 @@ class MQTTHandler {
 
     _setOutput(p) {
         if (p.trackId != null) this.logger.warn('setOutput: trackId ignored (output is global)');
-        this._applyOutputDevice(p.outputDevice);
+        // A setOutput that can't be read is the speaker, as before.
+        this._applyOutputDevice(readOutputDevice(p.outputDevice) ?? 0);
     }
 
-    /** One output for the device (option A): switch it, and remember its code for the state. */
-    _applyOutputDevice(value) {
-        this.outputDevice = outputDeviceCode(value);
+    /** One output for the device (option A): switch it to `code` (0/1), and remember it for the state. */
+    _applyOutputDevice(code) {
+        this.outputDevice = code === 1 ? 1 : 0;
         this.mixer.setOutputDevice(this.outputDevice === 1 ? HDMI_DEVICE : SPEAKER_DEVICE);
     }
 
