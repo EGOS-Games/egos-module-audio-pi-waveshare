@@ -23,6 +23,15 @@ function safeJson(v) {
 const HDMI_DEVICE = 'plughw:2,0';
 const SPEAKER_DEVICE = 'default';
 
+/**
+ * The bus value for an output (egos-cloud#1612, Kevin 2026-12-07):
+ * 0 Speaker, 1 HDMI. The old 'speaker'/'hdmi' still work, so a controller
+ * sending them keeps working; anything else, or nothing, is the speaker.
+ */
+function outputDeviceCode(value) {
+    return value === 1 || value === '1' || value === 'hdmi' ? 1 : 0;
+}
+
 class MQTTHandler {
     constructor({ mqttClient, mixer, resolver, samples, clientId, deviceId = 'audio1', logger = console }) {
         this.mqtt = mqttClient;
@@ -37,6 +46,8 @@ class MQTTHandler {
         this.lastError = null;
         this.lastErrorTime = null;
         this._heartbeat = null;
+        // The output the mixer starts on, as its bus code (egos-cloud#1612)
+        this.outputDevice = mixer && mixer.alsaDevice === HDMI_DEVICE ? 1 : 0;
     }
 
     start() {
@@ -96,6 +107,8 @@ class MQTTHandler {
     async _play(p) {
         this.logger.info(`_play: enter url=${p && p.url} trackId=${p && p.trackId} volume=${p && p.volume} balance=${p && p.balance} loop=${p && p.loop}`);
         if (!p.url) throw new Error('play: url required');
+        // A play may choose the device's output (egos-cloud#1612); none leaves it as it is.
+        if (p.outputDevice !== undefined && p.outputDevice !== null) this._applyOutputDevice(p.outputDevice);
         const slot = this._resolveSlot(p.trackId);
         this.logger.info(`_play: resolved slot=${slot}`);
         const volume = p.volume != null ? p.volume / 100 : 1.0;
@@ -210,8 +223,13 @@ class MQTTHandler {
 
     _setOutput(p) {
         if (p.trackId != null) this.logger.warn('setOutput: trackId ignored (output is global)');
-        const dev = p.outputDevice === 'hdmi' ? HDMI_DEVICE : SPEAKER_DEVICE;
-        this.mixer.setOutputDevice(dev);
+        this._applyOutputDevice(p.outputDevice);
+    }
+
+    /** One output for the device (option A): switch it, and remember its code for the state. */
+    _applyOutputDevice(value) {
+        this.outputDevice = outputDeviceCode(value);
+        this.mixer.setOutputDevice(this.outputDevice === 1 ? HDMI_DEVICE : SPEAKER_DEVICE);
     }
 
     _publishState() {
@@ -221,6 +239,8 @@ class MQTTHandler {
             paused: s.paused,
             volume: Math.round(s.masterVolume * 100),
             balance: 0.5,
+            // The device's output, 0 Speaker or 1 HDMI (egos-cloud#1612)
+            outputDevice: this.outputDevice,
             tracks: s.tracks.map((t) => ({
                 id: t.id, url: t.url, trackId: t.slot,
                 volume: Math.round(t.volume * 100),
