@@ -99,12 +99,16 @@ describe('MQTTHandler', () => {
         expect(lastState().outputDevice).toBe(code);
     });
 
-    it('setOutput with no outputDevice is the speaker, as before', () => {
-        send('setOutput', { outputDevice: 1 });
-        send('setOutput', {});
-        expect(mixer.ops[mixer.ops.length - 1]).toEqual(['setOutputDevice', 'default']);
-        expect(lastState().outputDevice).toBe(0);
-    });
+    // As the engine predicts nothing for it: a setOutput with no readable
+    // outputDevice leaves the output alone (lead, 2026-12-07).
+    it.each([[{}], [{ outputDevice: '' }], [{ outputDevice: 'usb' }], [{ outputDevice: null }]])(
+        'setOutput %j leaves the output alone', (params) => {
+            send('setOutput', { outputDevice: 1 });
+            const before = mixer.ops.filter((o) => o[0] === 'setOutputDevice').length;
+            send('setOutput', params);
+            expect(mixer.ops.filter((o) => o[0] === 'setOutputDevice').length).toBe(before);
+            expect(lastState().outputDevice).toBe(1);
+        });
 
     it('play with outputDevice switches the device output before the track starts', async () => {
         await send('play', { url: '/tmp/fake.wav', trackId: 1, outputDevice: 1 });
@@ -122,6 +126,34 @@ describe('MQTTHandler', () => {
         await send('play', { url: '/tmp/fake.wav', trackId: 2 });
         await new Promise((r) => setImmediate(r));
         expect(mixer.ops.filter((o) => o[0] === 'setOutputDevice').length).toBe(before);
+        expect(lastState().outputDevice).toBe(1);
+    });
+
+    // Matches the engine's audioOutputDevice and the virtual controller: names
+    // in any case, trimmed; on play, an unreadable value (the Studio's '')
+    // leaves the output alone.
+    it.each([
+        ['HDMI', 'plughw:2,0', 1], [' hdmi ', 'plughw:2,0', 1], [' 1 ', 'plughw:2,0', 1],
+        ['Speaker', 'default', 0], [' SPEAKER ', 'default', 0],
+    ])('setOutput %s (any case, trimmed) goes to %s', (value, alsa, code) => {
+        send('setOutput', { outputDevice: value });
+        expect(mixer.ops[mixer.ops.length - 1]).toEqual(['setOutputDevice', alsa]);
+        expect(lastState().outputDevice).toBe(code);
+    });
+
+    it.each(['', '  ', 'usb', null])('play with outputDevice %p leaves the output alone', async (value) => {
+        send('setOutput', { outputDevice: 'hdmi' });
+        const before = mixer.ops.filter((o) => o[0] === 'setOutputDevice').length;
+        await send('play', { url: '/tmp/fake.wav', trackId: 4, outputDevice: value });
+        await new Promise((r) => setImmediate(r));
+        expect(mixer.ops.filter((o) => o[0] === 'setOutputDevice').length).toBe(before);
+        expect(lastState().outputDevice).toBe(1);
+    });
+
+    it('play with " HDMI " switches to HDMI', async () => {
+        await send('play', { url: '/tmp/fake.wav', trackId: 5, outputDevice: ' HDMI ' });
+        await new Promise((r) => setImmediate(r));
+        expect(mixer.ops).toContainEqual(['setOutputDevice', 'plughw:2,0']);
         expect(lastState().outputDevice).toBe(1);
     });
 
