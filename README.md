@@ -37,7 +37,7 @@ Commands arrive on `{clientId}/device/audio1/output` with shape `{ command, para
 | `pause` / `resume` | `trackId?` | Pause/resume one slot or all. |
 | `volume` | `volume` (0–100), `trackId?` | Per-track volume, or master volume if `trackId` omitted. |
 | `loop` | `trackId`, `loop` (bool) | Toggle loop on an active track. |
-| `setOutput` | `outputDevice`: `0` (Speaker) or `1` (HDMI); `'speaker'`/`'hdmi'` still accepted (any case, trimmed) | Swap the ALSA output globally by respawning `aplay` (0 → `default`, 1 → `plughw:2,0`). Missing or anything else is the speaker. The output is one per device; `trackId` is ignored (egos-cloud#1612). |
+| `setOutput` | `outputDevice`: `0` (Speaker) or `1` (HDMI); `'speaker'`/`'hdmi'` still accepted (any case, trimmed) | Swap the ALSA output globally by respawning `aplay` (0 → `default`, 1 → `plughw:2,0`). Missing or unreadable leaves the output as it is. The output is one per device; `trackId` is ignored (egos-cloud#1612). |
 
 State is published on `{clientId}/device/audio1/state` and includes `playing`, `paused`, master `volume`, `outputDevice` (0 Speaker, 1 HDMI; the device's one output), and the list of active tracks.
 

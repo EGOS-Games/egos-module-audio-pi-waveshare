@@ -99,12 +99,16 @@ describe('MQTTHandler', () => {
         expect(lastState().outputDevice).toBe(code);
     });
 
-    it('setOutput with no outputDevice is the speaker, as before', () => {
-        send('setOutput', { outputDevice: 1 });
-        send('setOutput', {});
-        expect(mixer.ops[mixer.ops.length - 1]).toEqual(['setOutputDevice', 'default']);
-        expect(lastState().outputDevice).toBe(0);
-    });
+    // As the engine predicts nothing for it: a setOutput with no readable
+    // outputDevice leaves the output alone (lead, 2026-12-07).
+    it.each([[{}], [{ outputDevice: '' }], [{ outputDevice: 'usb' }], [{ outputDevice: null }]])(
+        'setOutput %j leaves the output alone', (params) => {
+            send('setOutput', { outputDevice: 1 });
+            const before = mixer.ops.filter((o) => o[0] === 'setOutputDevice').length;
+            send('setOutput', params);
+            expect(mixer.ops.filter((o) => o[0] === 'setOutputDevice').length).toBe(before);
+            expect(lastState().outputDevice).toBe(1);
+        });
 
     it('play with outputDevice switches the device output before the track starts', async () => {
         await send('play', { url: '/tmp/fake.wav', trackId: 1, outputDevice: 1 });

@@ -27,8 +27,7 @@ const SPEAKER_DEVICE = 'default';
  * The bus value for an output (egos-cloud#1612, Kevin 2026-12-07): 0 Speaker,
  * 1 HDMI, as the engine's audioOutputDevice reads it: 0/1, '0'/'1' and the
  * names 'speaker'/'hdmi', in any case and trimmed. Anything else, or nothing,
- * is undefined, which each command handles (play leaves the output alone,
- * setOutput falls back to the speaker).
+ * is undefined: play and setOutput then leave the output alone.
  */
 function readOutputDevice(value) {
     if (value === 0 || value === 1) return value;
@@ -232,8 +231,10 @@ class MQTTHandler {
 
     _setOutput(p) {
         if (p.trackId != null) this.logger.warn('setOutput: trackId ignored (output is global)');
-        // A setOutput that can't be read is the speaker, as before.
-        this._applyOutputDevice(readOutputDevice(p.outputDevice) ?? 0);
+        // One that can't be read, or none, leaves the output alone, as the
+        // engine predicts nothing for it.
+        const output = readOutputDevice(p.outputDevice);
+        if (output !== undefined) this._applyOutputDevice(output);
     }
 
     /** One output for the device (option A): switch it to `code` (0/1), and remember it for the state. */
