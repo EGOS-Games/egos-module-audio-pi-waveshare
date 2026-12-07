@@ -85,6 +85,61 @@ describe('MQTTHandler', () => {
         expect(mixer.ops).toContainEqual(['setOutputDevice', 'default']);
     });
 
+    // egos-cloud#1612 (Kevin, 2026-12-07): the bus value is outputDevice 0
+    // (Speaker) or 1 (HDMI); 'speaker'/'hdmi' still work, so today's
+    // controller keeps working. One output for the device (option A).
+    const lastState = () => mqtt.statePublished[mqtt.statePublished.length - 1].s;
+
+    it.each([
+        [1, 'plughw:2,0', 1], ['1', 'plughw:2,0', 1], ['hdmi', 'plughw:2,0', 1],
+        [0, 'default', 0], ['0', 'default', 0], ['speaker', 'default', 0],
+    ])('setOutput %p goes to %s and reports outputDevice %i', (value, alsa, code) => {
+        send('setOutput', { outputDevice: value });
+        expect(mixer.ops[mixer.ops.length - 1]).toEqual(['setOutputDevice', alsa]);
+        expect(lastState().outputDevice).toBe(code);
+    });
+
+    it('setOutput with no outputDevice is the speaker, as before', () => {
+        send('setOutput', { outputDevice: 1 });
+        send('setOutput', {});
+        expect(mixer.ops[mixer.ops.length - 1]).toEqual(['setOutputDevice', 'default']);
+        expect(lastState().outputDevice).toBe(0);
+    });
+
+    it('play with outputDevice switches the device output before the track starts', async () => {
+        await send('play', { url: '/tmp/fake.wav', trackId: 1, outputDevice: 1 });
+        await new Promise((r) => setImmediate(r));
+        const outAt = mixer.ops.findIndex((o) => o[0] === 'setOutputDevice' && o[1] === 'plughw:2,0');
+        const trackAt = mixer.ops.findIndex((o) => o[0] === 'setTrack');
+        expect(outAt).toBeGreaterThanOrEqual(0);
+        expect(trackAt).toBeGreaterThan(outAt);
+        expect(lastState().outputDevice).toBe(1);
+    });
+
+    it('play without outputDevice leaves the output alone', async () => {
+        send('setOutput', { outputDevice: 'hdmi' });
+        const before = mixer.ops.filter((o) => o[0] === 'setOutputDevice').length;
+        await send('play', { url: '/tmp/fake.wav', trackId: 2 });
+        await new Promise((r) => setImmediate(r));
+        expect(mixer.ops.filter((o) => o[0] === 'setOutputDevice').length).toBe(before);
+        expect(lastState().outputDevice).toBe(1);
+    });
+
+    it('state reports the output from the start: 0 on the default device', () => {
+        mixer.emit('trackChange', mixer.state);
+        expect(lastState().outputDevice).toBe(0);
+    });
+
+    it('state starts at 1 when the configured device is HDMI', () => {
+        handler.stop();
+        const hdmiMixer = new FakeMixer();
+        hdmiMixer.alsaDevice = 'plughw:2,0';
+        const h = new MQTTHandler({ mqttClient: mqtt, mixer: hdmiMixer, resolver, samples: new Map(), clientId: 'audio-0000', deviceId: 'audio1' });
+        h.start();
+        expect(lastState().outputDevice).toBe(1);
+        h.stop();
+    });
+
     it('token message updates resolver', () => {
         mqtt.topicHandlers['audio-0000/controller/token']({ token: 'abc' });
         expect(resolver.token).toBe('abc');
