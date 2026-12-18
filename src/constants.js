@@ -1,0 +1,9 @@
+module.exports = Object.freeze({
+    SAMPLE_RATE: 44100,
+    CHANNELS: 2,
+    BYTES_PER_SAMPLE: 2,
+    BYTES_PER_FRAME: 4,
+    BUFFER_FRAMES: 1024,
+    BUFFER_BYTES: 4096,
+    BUFFER_INTERVAL_MS: 1000 * 1024 / 44100,
+});
